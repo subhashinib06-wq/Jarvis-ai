@@ -71,7 +71,7 @@ function speak(text){
  }
  window.speechSynthesis.cancel();
  const speech=new SpeechSynthesisUtterance(text);
- speech.lang="te-IN";
+ speech.lang="en-IN";
  speech.rate=0.9;
  speech.pitch=1;
  window.speechSynthesis.speak(speech);
