@@ -102,19 +102,36 @@ function startVoice(){
  };
  recognition.start();
 }
-
-function send(){
+async function send(){
  const message=document.getElementById("msg").value.trim();
+
  if(!message){
   document.getElementById("reply").textContent="Please enter a message, Sir.";
   return;
  }
- const answer="Message received, Sir. You said: "+message;
- document.getElementById("reply").textContent=answer;
- document.getElementById("status").textContent="● MESSAGE RECEIVED";
- speak(answer);
-}
 
+ document.getElementById("status").textContent="● CONNECTING TO JARVIS...";
+ document.getElementById("reply").textContent="Processing...";
+
+ try{
+  const response=await fetch("https://jarvis-ai-brain.subhashini-b06.workers.dev",{
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({message:message})
+  });
+
+  const data=await response.json();
+  const answer=data.reply || "No response received, Sir.";
+
+  document.getElementById("reply").textContent=answer;
+  document.getElementById("status").textContent="● JARVIS ONLINE";
+  speak(answer);
+
+ }catch(error){
+  document.getElementById("reply").textContent="Connection error, Sir.";
+  document.getElementById("status").textContent="● CONNECTION FAILED";
+ }
+}
 function stopVoice(){
  window.speechSynthesis.cancel();
  document.getElementById("status").textContent="● VOICE STOPPED";
