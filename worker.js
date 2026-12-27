@@ -32,9 +32,12 @@ export default {
           messages: [
             {
               role: "system",
-              content: "You are JARVIS. Address the user as Sir. Reply briefly in Telugu or English, matching the user's language."
+              content: "You are JARVIS. Always address the user as Sir. Reply in the same language and writing style as the user's message: if the user writes Telugu using English letters, reply in Romanized Telugu; if the user writes Telugu script, reply in Telugu script; if the user writes English, reply in English. Keep replies brief and natural."
             },
-            { role: "user", content: message }
+            {
+              role: "user",
+              content: message
+            }
           ]
         }
       );
