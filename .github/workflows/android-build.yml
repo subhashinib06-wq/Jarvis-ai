@@ -41,6 +41,14 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug
 
+      - name: Verify APK
+        run: |
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          ls -lh "$APK"
+          file "$APK"
+          unzip -t "$APK"
+          unzip -l "$APK" | head -40
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
