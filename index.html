@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -102,11 +101,19 @@ function startVoice(){
  };
  recognition.start();
 }
+
 async function send(){
  const message=document.getElementById("msg").value.trim();
 
  if(!message){
   document.getElementById("reply").textContent="Please enter a message, Sir.";
+  return;
+ }
+
+ // Android Settings bridge
+ if(/^(open|launch)\s+(android\s+)?settings$/i.test(message)){
+  document.getElementById("status").textContent="● OPENING SETTINGS...";
+  window.location.href="jarvis://settings";
   return;
  }
 
@@ -132,6 +139,7 @@ async function send(){
   document.getElementById("status").textContent="● CONNECTION FAILED";
  }
 }
+
 function stopVoice(){
  window.speechSynthesis.cancel();
  document.getElementById("status").textContent="● VOICE STOPPED";
