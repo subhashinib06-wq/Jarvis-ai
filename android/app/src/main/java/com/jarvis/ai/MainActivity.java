@@ -1,3 +1,4 @@
+
 package com.jarvis.ai;
 
 import android.app.Activity;
@@ -28,14 +29,22 @@ public class MainActivity extends Activity {
 
                 Uri uri = request.getUrl();
 
-                if ("jarvis".equals(uri.getScheme())
-                    && "settings".equals(uri.getHost())
-                    && request.isForMainFrame()) {
+                if (request.isForMainFrame()
+                    && "jarvis".equals(uri.getScheme())) {
 
-                    startActivity(
-                        new Intent(Settings.ACTION_SETTINGS)
-                    );
-                    return true;
+                    if ("settings".equals(uri.getHost())) {
+                        startActivity(
+                            new Intent(Settings.ACTION_SETTINGS)
+                        );
+                        return true;
+                    }
+
+                    if ("wifi-settings".equals(uri.getHost())) {
+                        startActivity(
+                            new Intent(Settings.ACTION_WIFI_SETTINGS)
+                        );
+                        return true;
+                    }
                 }
 
                 if ("https".equals(uri.getScheme())
@@ -48,6 +57,7 @@ public class MainActivity extends Activity {
         });
 
         setContentView(webView);
+
         webView.loadUrl(
             "https://subhashinib06-wq.github.io/Jarvis-ai/"
         );
