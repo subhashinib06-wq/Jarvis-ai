@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -170,6 +169,75 @@ function openAndroidCommand(command){
  window.location.href="jarvis://"+command;
 }
 
+// Supported Android apps and voice names
+const appAliases = {
+
+ "whatsapp":"whatsapp",
+ "వాట్సాప్":"whatsapp",
+
+ "instagram":"instagram",
+ "ఇన్స్టాగ్రామ్":"instagram",
+
+ "youtube":"youtube",
+ "యూట్యూబ్":"youtube",
+
+ "chrome":"chrome",
+ "google chrome":"chrome",
+
+ "gmail":"gmail",
+ "గూగుల్ మెయిల్":"gmail",
+
+ "maps":"maps",
+ "google maps":"maps",
+
+ "facebook":"facebook",
+ "ఫేస్బుక్":"facebook",
+
+ "telegram":"telegram",
+ "టెలిగ్రామ్":"telegram",
+
+ "spotify":"spotify",
+
+ "photos":"photos",
+ "google photos":"photos",
+
+ "gallery":"gallery",
+ "గ్యాలరీ":"gallery",
+
+ "camera":"camera",
+ "కెమెరా":"camera",
+
+ "play store":"play store",
+ "playstore":"play store"
+};
+
+function detectAppCommand(text){
+
+ let clean=text.toLowerCase().trim();
+
+ const prefixes=[
+  "open ",
+  "open the ",
+  "launch ",
+  "start ",
+  "ఓపెన్ ",
+  "తెరువు ",
+  "ఓపెన్ చేయి "
+ ];
+
+ for(const prefix of prefixes){
+
+  if(clean.startsWith(prefix)){
+   clean=clean.substring(prefix.length).trim();
+   break;
+  }
+ }
+
+ clean=clean.replace(/\s+open$/,"").trim();
+
+ return appAliases[clean] || null;
+}
+
 function handleDeviceCommand(message){
 
  const text=message.toLowerCase().trim();
@@ -209,6 +277,13 @@ function handleDeviceCommand(message){
   text.includes("సెట్టింగ్స్ ఓపెన్")
  ){
   openAndroidCommand("settings");
+  return true;
+ }
+
+ const appName=detectAppCommand(text);
+
+ if(appName){
+  openAndroidCommand("app?name="+encodeURIComponent(appName));
   return true;
  }
 
