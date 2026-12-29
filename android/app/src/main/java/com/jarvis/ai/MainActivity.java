@@ -1,3 +1,4 @@
+
 package com.jarvis.ai;
 
 import android.app.Activity;
@@ -43,6 +44,23 @@ public class MainActivity extends Activity {
 
                     if ("bluetooth-settings".equals(uri.getHost())) {
                         startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
+                        return true;
+                    }
+
+                    if ("youtube".equals(uri.getHost())) {
+                        Intent launchIntent =
+                            getPackageManager().getLaunchIntentForPackage(
+                                "com.google.android.youtube"
+                            );
+
+                        if (launchIntent != null) {
+                            startActivity(launchIntent);
+                        } else {
+                            startActivity(new Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://www.youtube.com")
+                            ));
+                        }
                         return true;
                     }
                 }
