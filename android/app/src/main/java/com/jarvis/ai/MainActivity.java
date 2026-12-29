@@ -1,4 +1,3 @@
-
 package com.jarvis.ai;
 
 import android.app.Activity;
@@ -33,16 +32,17 @@ public class MainActivity extends Activity {
                     && "jarvis".equals(uri.getScheme())) {
 
                     if ("settings".equals(uri.getHost())) {
-                        startActivity(
-                            new Intent(Settings.ACTION_SETTINGS)
-                        );
+                        startActivity(new Intent(Settings.ACTION_SETTINGS));
                         return true;
                     }
 
                     if ("wifi-settings".equals(uri.getHost())) {
-                        startActivity(
-                            new Intent(Settings.ACTION_WIFI_SETTINGS)
-                        );
+                        startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS));
+                        return true;
+                    }
+
+                    if ("bluetooth-settings".equals(uri.getHost())) {
+                        startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
                         return true;
                     }
                 }
@@ -57,7 +57,6 @@ public class MainActivity extends Activity {
         });
 
         setContentView(webView);
-
         webView.loadUrl(
             "https://subhashinib06-wq.github.io/Jarvis-ai/"
         );
