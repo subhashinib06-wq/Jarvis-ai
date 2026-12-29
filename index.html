@@ -73,7 +73,8 @@ button{
 
 function speak(text){
  if(!("speechSynthesis" in window)){
-  document.getElementById("status").textContent="● VOICE OUTPUT NOT SUPPORTED";
+  document.getElementById("status").textContent=
+  "● VOICE OUTPUT NOT SUPPORTED";
   return;
  }
 
@@ -115,7 +116,8 @@ function startVoice(){
  };
 
  recognition.onerror=function(){
-  document.getElementById("status").textContent="● VOICE ERROR";
+  document.getElementById("status").textContent=
+  "● VOICE ERROR";
  };
 
  recognition.onend=function(){
@@ -151,6 +153,14 @@ async function send(){
   document.getElementById("status").textContent=
   "● OPENING WI-FI SETTINGS...";
   window.location.href="jarvis://wifi-settings";
+  return;
+ }
+
+ // Android Bluetooth Settings command
+ if(/^(open|launch)\s+(android\s+)?bluetooth\s+settings$/i.test(message)){
+  document.getElementById("status").textContent=
+  "● OPENING BLUETOOTH SETTINGS...";
+  window.location.href="jarvis://bluetooth-settings";
   return;
  }
 
