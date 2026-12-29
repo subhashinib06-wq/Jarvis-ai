@@ -8,6 +8,7 @@ Text-based AI chat
 Voice input (browser support required)
 Voice responses
 Telugu and English interaction support
+English and Telugu voice language selection
 Android WebView app
 Android Settings integration
 Wi-Fi Settings integration
@@ -23,6 +24,13 @@ https://subhashinib06-wq.github.io/Jarvis-ai/
 Android APK
 An Android debug APK is generated through GitHub Actions.
 The Android app loads the online JARVIS website. Internet access is required.
+Latest Progress
+English voice input and output: Tested
+Telugu voice input and output: Tested
+Language selection: Integrated
+Android Settings, Wi-Fi and Bluetooth bridge: Integrated in code
+Android native runtime verification: Pending
+Internet connection required
 Project Status
 Futuristic JARVIS UI: Complete
 Automatic Memory Integration: Complete
