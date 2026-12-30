@@ -1,3 +1,4 @@
+
 package com.jarvis.ai;
 
 import android.app.Activity;
@@ -9,19 +10,24 @@ import android.webkit.WebViewClient;
 import android.webkit.WebChromeClient;
 import android.webkit.PermissionRequest;
 import android.webkit.WebResourceRequest;
+import android.webkit.JavascriptInterface;
 import android.content.Intent;
 import android.provider.Settings;
 import android.net.Uri;
+import android.speech.tts.TextToSpeech;
 import android.widget.Toast;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Locale;
 
 public class MainActivity extends Activity {
 
     private WebView webView;
     private PermissionRequest pendingRequest;
     private static final int MIC_REQUEST_CODE = 101;
+    private TextToSpeech textToSpeech;
+    private boolean ttsReady = false;
 
     private Map<String, String> apps = new HashMap<>();
 
@@ -71,6 +77,64 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void setupTextToSpeech() {
+        textToSpeech = new TextToSpeech(this, status -> {
+            if (status == TextToSpeech.SUCCESS) {
+                ttsReady = true;
+            } else {
+                ttsReady = false;
+            }
+        });
+    }
+
+    private class JarvisVoice {
+
+        @JavascriptInterface
+        public void speak(String message, String language) {
+            runOnUiThread(() -> {
+                if (textToSpeech == null || !ttsReady
+                    || message == null || message.trim().isEmpty()) {
+                    return;
+                }
+
+                Locale locale;
+
+                if (language != null &&
+                    language.toLowerCase().startsWith("te")) {
+                    locale = Locale.forLanguageTag("te-IN");
+                } else {
+                    locale = Locale.forLanguageTag("en-IN");
+                }
+
+                int result = textToSpeech.setLanguage(locale);
+
+                if (result == TextToSpeech.LANG_MISSING_DATA ||
+                    result == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    textToSpeech.setLanguage(Locale.getDefault());
+                }
+
+                textToSpeech.setSpeechRate(0.9f);
+                textToSpeech.setPitch(1.0f);
+
+                textToSpeech.speak(
+                    message,
+                    TextToSpeech.QUEUE_FLUSH,
+                    null,
+                    "JARVIS_VOICE"
+                );
+            });
+        }
+
+        @JavascriptInterface
+        public void stop() {
+            runOnUiThread(() -> {
+                if (textToSpeech != null) {
+                    textToSpeech.stop();
+                }
+            });
+        }
+    }
+
     private void handleMicPermission(PermissionRequest request) {
         if (!"https".equals(request.getOrigin().getScheme())
             || !"subhashinib06-wq.github.io".equals(
@@ -116,10 +180,16 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         setupApps();
+        setupTextToSpeech();
 
         webView = new WebView(this);
         webView.getSettings().setJavaScriptEnabled(true);
         webView.getSettings().setDomStorageEnabled(true);
+
+        webView.addJavascriptInterface(
+            new JarvisVoice(),
+            "AndroidTTS"
+        );
 
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -237,7 +307,13 @@ public class MainActivity extends Activity {
             pendingRequest = null;
         }
 
+        if (textToSpeech != null) {
+            textToSpeech.stop();
+            textToSpeech.shutdown();
+        }
+
         if (webView != null) {
+            webView.removeJavascriptInterface("AndroidTTS");
             webView.destroy();
         }
 
