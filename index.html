@@ -5,64 +5,131 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JARVIS AI</title>
+
 <style>
 *{box-sizing:border-box}
+
 body{
- margin:0;padding:25px 15px;min-height:100vh;
- background:#020914;color:#00eaff;
- font-family:Arial,sans-serif;text-align:center;
+ margin:0;
+ padding:25px 15px;
+ min-height:100vh;
+ background:#020914;
+ color:#00eaff;
+ font-family:Arial,sans-serif;
+ text-align:center;
 }
-h1{font-size:32px;text-shadow:0 0 15px #00eaff}
+
+h1{
+ font-size:32px;
+ text-shadow:0 0 15px #00eaff;
+}
+
 .core{
- width:145px;height:145px;margin:25px auto;
- border:4px solid #00eaff;border-radius:50%;
+ width:145px;
+ height:145px;
+ margin:25px auto;
+ border:4px solid #00eaff;
+ border-radius:50%;
  box-shadow:0 0 25px #00eaff,inset 0 0 25px #00eaff;
- display:flex;align-items:center;justify-content:center;
- font-size:25px;font-weight:bold;animation:pulse 2s infinite;
+ display:flex;
+ align-items:center;
+ justify-content:center;
+ font-size:25px;
+ font-weight:bold;
+ animation:pulse 2s infinite;
 }
+
 @keyframes pulse{
- 50%{box-shadow:0 0 45px #00eaff,inset 0 0 35px #00eaff}
+ 50%{
+  box-shadow:0 0 45px #00eaff,inset 0 0 35px #00eaff;
+ }
 }
-.container{max-width:500px;margin:auto}
+
+.container{
+ max-width:500px;
+ margin:auto;
+}
+
 select,input,button{
- width:100%;padding:14px;margin:8px 0;
- border-radius:10px;border:1px solid #00eaff;
- background:#061626;color:#00eaff;font-size:16px;
+ width:100%;
+ padding:14px;
+ margin:8px 0;
+ border-radius:10px;
+ border:1px solid #00eaff;
+ background:#061626;
+ color:#00eaff;
+ font-size:16px;
 }
-button{background:#003447;font-weight:bold;cursor:pointer}
-button:active{background:#00758a}
-#status{margin:15px 0;color:#00ff9d}
+
+button{
+ background:#003447;
+ font-weight:bold;
+ cursor:pointer;
+}
+
+button:active{
+ background:#00758a;
+}
+
+#status{
+ margin:15px 0;
+ color:#00ff9d;
+}
+
 #chat{
- min-height:100px;max-height:300px;overflow-y:auto;
- padding:12px;margin:15px 0;border:1px solid #075b70;
- border-radius:10px;text-align:left;white-space:pre-wrap;
+ min-height:100px;
+ max-height:300px;
+ overflow-y:auto;
+ padding:12px;
+ margin:15px 0;
+ border:1px solid #075b70;
+ border-radius:10px;
+ text-align:left;
+ white-space:pre-wrap;
 }
-.message{margin:10px 0;line-height:1.5;overflow-wrap:anywhere}
+
+.message{
+ margin:10px 0;
+ line-height:1.5;
+ overflow-wrap:anywhere;
+}
 </style>
 </head>
+
 <body>
 
 <h1>JARVIS AI</h1>
 <p>YOUR PERSONAL AI ASSISTANT</p>
+
 <div class="core">J.A.R.V.I.S</div>
 
 <div class="container">
+
 <select id="voiceLanguage">
  <option value="te-IN">Telugu Voice</option>
  <option value="en-IN">English Voice</option>
 </select>
 
 <div id="status">SYSTEM INTERFACE READY</div>
+
 <div id="chat"></div>
 
-<input id="message" type="text" placeholder="Ask JARVIS anything...">
+<input
+ id="message"
+ type="text"
+ placeholder="Ask JARVIS anything..."
+>
+
 <button onclick="sendMessage()">SEND</button>
 <button onclick="startVoice()">VOICE INPUT</button>
 <button onclick="stopVoice()">STOP VOICE</button>
+
 </div>
 
 <script>
-const WORKER_URL="https://jarvis-ai-brain.subhashini-b06.workers.dev";
+
+const WORKER_URL=
+"https://jarvis-ai-brain.subhashini-b06.workers.dev";
 
 const chat=document.getElementById("chat");
 const statusText=document.getElementById("status");
@@ -70,6 +137,9 @@ const messageInput=document.getElementById("message");
 const languageSelect=document.getElementById("voiceLanguage");
 
 let speechVoices=[];
+let currentRecognition=null;
+
+/* VOICE LIST */
 
 function loadVoices(){
  if("speechSynthesis" in window){
@@ -82,6 +152,8 @@ if("speechSynthesis" in window){
  window.speechSynthesis.onvoiceschanged=loadVoices;
 }
 
+/* CHAT */
+
 function addMessage(sender,text){
  const div=document.createElement("div");
  div.className="message";
@@ -90,7 +162,33 @@ function addMessage(sender,text){
  chat.scrollTop=chat.scrollHeight;
 }
 
+/* VOICE OUTPUT */
+
 function speak(text){
+
+ const hasTelugu=/[\u0C00-\u0C7F]/.test(text);
+
+ const targetLang=
+ hasTelugu ? "te-IN" : languageSelect.value;
+
+ /*
+  Android APK Native TextToSpeech.
+  Chrome browser uses speechSynthesis below.
+ */
+
+ if(window.AndroidTTS){
+
+  try{
+   window.AndroidTTS.speak(text,targetLang);
+   statusText.textContent="JARVIS SPEAKING...";
+   return;
+  }catch(error){
+   statusText.textContent="ANDROID VOICE ERROR";
+  }
+ }
+
+ /* Browser Voice Output */
+
  if(!("speechSynthesis" in window)){
   statusText.textContent="VOICE OUTPUT NOT SUPPORTED";
   return;
@@ -99,8 +197,6 @@ function speak(text){
  window.speechSynthesis.cancel();
 
  const speech=new SpeechSynthesisUtterance(text);
- const hasTelugu=/[\u0C00-\u0C7F]/.test(text);
- const targetLang=hasTelugu?"te-IN":languageSelect.value;
 
  speech.lang=targetLang;
  speech.rate=0.9;
@@ -113,8 +209,11 @@ function speak(text){
   v.lang.toLowerCase()===targetLang.toLowerCase()
  );
 
- const languageVoice=matchingVoice || speechVoices.find(v=>
-  v.lang.toLowerCase().startsWith(targetLang.substring(0,2).toLowerCase())
+ const languageVoice=matchingVoice ||
+ speechVoices.find(v=>
+  v.lang.toLowerCase().startsWith(
+   targetLang.substring(0,2).toLowerCase()
+  )
  );
 
  if(languageVoice){
@@ -138,51 +237,113 @@ function speak(text){
  },150);
 }
 
+/* STOP VOICE */
+
 function stopVoice(){
+
  if("speechSynthesis" in window){
   window.speechSynthesis.cancel();
  }
+
+ if(window.AndroidTTS){
+  try{
+   window.AndroidTTS.stop();
+  }catch(error){}
+ }
+
+ if(currentRecognition){
+  try{
+   currentRecognition.stop();
+  }catch(error){}
+  currentRecognition=null;
+ }
+
  statusText.textContent="VOICE STOPPED";
 }
 
+/* ANDROID COMMAND */
+
 function openAndroidCommand(command){
- statusText.textContent="OPENING "+command.toUpperCase()+"...";
+ statusText.textContent=
+ "OPENING "+command.toUpperCase()+"...";
+
  window.location.href="jarvis://"+command;
 }
 
+/* APP ALIASES */
+
 const appAliases={
- "whatsapp":"whatsapp","వాట్సాప్":"whatsapp",
- "instagram":"instagram","ఇన్స్టాగ్రామ్":"instagram",
- "youtube":"youtube","యూట్యూబ్":"youtube",
- "chrome":"chrome","google chrome":"chrome",
- "gmail":"gmail","గూగుల్ మెయిల్":"gmail",
- "maps":"maps","google maps":"maps",
- "facebook":"facebook","ఫేస్బుక్":"facebook",
- "telegram":"telegram","టెలిగ్రామ్":"telegram",
+ "whatsapp":"whatsapp",
+ "వాట్సాప్":"whatsapp",
+
+ "instagram":"instagram",
+ "ఇన్స్టాగ్రామ్":"instagram",
+
+ "youtube":"youtube",
+ "యూట్యూబ్":"youtube",
+
+ "chrome":"chrome",
+ "google chrome":"chrome",
+
+ "gmail":"gmail",
+ "గూగుల్ మెయిల్":"gmail",
+
+ "maps":"maps",
+ "google maps":"maps",
+
+ "facebook":"facebook",
+ "ఫేస్బుక్":"facebook",
+
+ "telegram":"telegram",
+ "టెలిగ్రామ్":"telegram",
+
  "spotify":"spotify",
- "photos":"photos","google photos":"photos",
- "gallery":"gallery","గ్యాలరీ":"gallery",
- "camera":"camera","కెమెరా":"camera",
- "play store":"play store","playstore":"play store"
+
+ "photos":"photos",
+ "google photos":"photos",
+
+ "gallery":"gallery",
+ "గ్యాలరీ":"gallery",
+
+ "camera":"camera",
+ "కెమెరా":"camera",
+
+ "play store":"play store",
+ "playstore":"play store"
 };
 
+/* DETECT APP */
+
 function detectAppCommand(text){
+
  let clean=text.toLowerCase().trim();
+
  const prefixes=[
-  "open ","open the ","launch ","start ",
-  "ఓపెన్ ","తెరువు ","ఓపెన్ చేయి "
+  "open ",
+  "open the ",
+  "launch ",
+  "start ",
+  "ఓపెన్ ",
+  "తెరువు ",
+  "ఓపెన్ చేయి "
  ];
+
  for(const prefix of prefixes){
   if(clean.startsWith(prefix)){
    clean=clean.substring(prefix.length).trim();
    break;
   }
  }
+
  clean=clean.replace(/\s+open$/,"").trim();
+
  return appAliases[clean]||null;
 }
 
+/* DEVICE COMMANDS */
+
 function handleDeviceCommand(message){
+
  const text=message.toLowerCase().trim();
 
  if(
@@ -224,18 +385,27 @@ function handleDeviceCommand(message){
  }
 
  const appName=detectAppCommand(text);
+
  if(appName){
-  openAndroidCommand("app?name="+encodeURIComponent(appName));
+  openAndroidCommand(
+   "app?name="+encodeURIComponent(appName)
+  );
   return true;
  }
+
  return false;
 }
 
+/* SEND MESSAGE */
+
 async function sendMessage(){
+
  const message=messageInput.value.trim();
+
  if(!message)return;
 
  addMessage("Sir",message);
+
  messageInput.value="";
 
  if(handleDeviceCommand(message)){
@@ -246,40 +416,74 @@ async function sendMessage(){
  statusText.textContent="JARVIS THINKING...";
 
  try{
+
   const response=await fetch(WORKER_URL,{
    method:"POST",
-   headers:{"Content-Type":"application/json"},
-   body:JSON.stringify({message:message})
+   headers:{
+    "Content-Type":"application/json"
+   },
+   body:JSON.stringify({
+    message:message
+   })
   });
 
-  if(!response.ok)throw new Error("Server error");
+  if(!response.ok){
+   throw new Error("Server error");
+  }
 
   const data=await response.json();
-  const answer=data.reply||"Sorry Sir, no response received.";
+
+  const answer=
+  data.reply||"Sorry Sir, no response received.";
 
   addMessage("JARVIS",answer);
+
   speak(answer);
 
  }catch(error){
-  addMessage("JARVIS","Connection error. Please try again.");
+
+  addMessage(
+   "JARVIS",
+   "Connection error. Please try again."
+  );
+
   statusText.textContent="CONNECTION ERROR";
  }
 }
 
+/* ENTER KEY */
+
 messageInput.addEventListener("keydown",function(event){
- if(event.key==="Enter")sendMessage();
+
+ if(event.key==="Enter"){
+  sendMessage();
+ }
+
 });
 
+/* VOICE INPUT */
+
 function startVoice(){
+
  const SpeechRecognition=
- window.SpeechRecognition||window.webkitSpeechRecognition;
+ window.SpeechRecognition||
+ window.webkitSpeechRecognition;
 
  if(!SpeechRecognition){
   statusText.textContent="VOICE INPUT NOT SUPPORTED";
   return;
  }
 
+ if(currentRecognition){
+  try{
+   currentRecognition.stop();
+  }catch(error){}
+ }
+
  const recognition=new SpeechRecognition();
+
+ currentRecognition=recognition;
+
  recognition.lang=languageSelect.value;
  recognition.continuous=false;
  recognition.interimResults=false;
@@ -289,23 +493,39 @@ function startVoice(){
  };
 
  recognition.onresult=function(event){
-  const transcript=event.results[0][0].transcript;
+
+  const transcript=
+  event.results[0][0].transcript;
+
   messageInput.value=transcript;
+
+  currentRecognition=null;
+
   sendMessage();
  };
 
  recognition.onerror=function(){
   statusText.textContent="VOICE INPUT ERROR";
+  currentRecognition=null;
  };
 
  recognition.onend=function(){
+
+  currentRecognition=null;
+
   if(statusText.textContent==="LISTENING..."){
    statusText.textContent="SYSTEM INTERFACE READY";
   }
  };
 
- recognition.start();
+ try{
+  recognition.start();
+ }catch(error){
+  statusText.textContent="VOICE INPUT ERROR";
+ }
 }
+
 </script>
+
 </body>
 </html>
