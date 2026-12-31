@@ -4,7 +4,7 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.Manifest;
 import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
+import android.content.pm.ApplicationInfo;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.WebChromeClient;
@@ -21,10 +21,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
 import java.util.Locale;
+import java.util.Map;
 import java.util.List;
 
 public class MainActivity extends Activity {
@@ -38,88 +36,95 @@ public class MainActivity extends Activity {
     private boolean ttsReady = false;
 
     private final Map<String, String> apps = new HashMap<>();
-    private final Set<String> launchablePackages = new HashSet<>();
 
     private String normalize(String value) {
         if (value == null) return "";
         return value.toLowerCase(Locale.ROOT).trim();
     }
 
-    // Discover apps that have launcher activities
+    // Universal installed app discovery
     private void setupApps() {
         apps.clear();
-        launchablePackages.clear();
 
-        Intent intent = new Intent(Intent.ACTION_MAIN);
-        intent.addCategory(Intent.CATEGORY_LAUNCHER);
+        PackageManager pm = getPackageManager();
 
-        List<ResolveInfo> activities =
-            getPackageManager().queryIntentActivities(intent, 0);
+        List<ApplicationInfo> installed =
+            pm.getInstalledApplications(
+                PackageManager.GET_META_DATA
+            );
 
-        for (ResolveInfo info : activities) {
-            if (info.activityInfo == null) continue;
+        for (ApplicationInfo info : installed) {
+            try {
+                String packageName = info.packageName;
 
-            String packageName = info.activityInfo.packageName;
+                if (packageName == null) continue;
 
-            if (packageName == null) continue;
+                Intent launchIntent =
+                    pm.getLaunchIntentForPackage(packageName);
 
-            String label = info.loadLabel(getPackageManager()).toString();
+                if (launchIntent == null) continue;
 
-            if (!launchablePackages.contains(packageName)) {
-                launchablePackages.add(packageName);
+                String label =
+                    pm.getApplicationLabel(info).toString();
+
                 apps.put(normalize(label), packageName);
+
+            } catch (Exception e) {
+                // Skip unavailable apps
             }
         }
-
-        apps.put("settings", "android.settings");
     }
 
-    // Open app using its package name
-    private void openApp(String appName) {
+    // Open app by name or package name
+    private boolean openApp(String appName) {
+
+        if (appName == null || appName.trim().isEmpty()) {
+            return false;
+        }
+
         String name = normalize(appName);
 
         if (name.equals("settings")) {
             startActivity(new Intent(Settings.ACTION_SETTINGS));
-            return;
+            return true;
         }
 
         String packageName = apps.get(name);
 
         if (packageName == null) {
-            Toast.makeText(this,
-                "App not found: " + appName,
-                Toast.LENGTH_LONG).show();
-            return;
+            for (Map.Entry<String, String> entry : apps.entrySet()) {
+                if (entry.getKey().contains(name) ||
+                    name.contains(entry.getKey())) {
+                    packageName = entry.getValue();
+                    break;
+                }
+            }
         }
 
-        launchPackage(packageName);
+        if (packageName == null) {
+            // Allow direct package-name requests
+            packageName = appName.trim();
+        }
+
+        return launchPackage(packageName);
     }
 
-    private void launchPackage(String packageName) {
-        if (packageName == null ||
-            !launchablePackages.contains(packageName)) {
-            Toast.makeText(this,
-                "App not found",
-                Toast.LENGTH_SHORT).show();
-            return;
-        }
+    private boolean launchPackage(String packageName) {
+
+        if (packageName == null) return false;
 
         try {
             Intent launch = getPackageManager()
                 .getLaunchIntentForPackage(packageName);
 
-            if (launch != null) {
-                startActivity(launch);
-            } else {
-                Toast.makeText(this,
-                    "App unavailable",
-                    Toast.LENGTH_SHORT).show();
-            }
+            if (launch == null) return false;
+
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(launch);
+            return true;
 
         } catch (Exception e) {
-            Toast.makeText(this,
-                "Unable to open app",
-                Toast.LENGTH_SHORT).show();
+            return false;
         }
     }
 
@@ -131,6 +136,7 @@ public class MainActivity extends Activity {
     }
 
     private void speakText(String message, String language) {
+
         if (textToSpeech == null || !ttsReady ||
             message == null || message.trim().isEmpty()) {
             return;
@@ -160,7 +166,6 @@ public class MainActivity extends Activity {
 
     private class JarvisVoice {
 
-        // Supports HTML calling speak(text)
         @JavascriptInterface
         public void speak(String message) {
             runOnUiThread(() ->
@@ -168,7 +173,6 @@ public class MainActivity extends Activity {
             );
         }
 
-        // Supports HTML calling speak(text, language)
         @JavascriptInterface
         public void speak(String message, String language) {
             runOnUiThread(() ->
@@ -186,29 +190,27 @@ public class MainActivity extends Activity {
         }
     }
 
-    // JavaScript bridge for installed apps
+    // JavaScript bridge for universal app launcher
     private class JarvisApps {
 
         @JavascriptInterface
         public String getAppsJson() {
+
+            setupApps();
+
             JSONArray array = new JSONArray();
 
             for (Map.Entry<String, String> entry : apps.entrySet()) {
-                String packageName = entry.getValue();
-
-                if (packageName == null ||
-                    packageName.equals("android.settings")) {
-                    continue;
-                }
-
                 try {
                     JSONObject item = new JSONObject();
+
                     item.put("name", entry.getKey());
-                    item.put("packageName", packageName);
+                    item.put("packageName", entry.getValue());
+
                     array.put(item);
 
                 } catch (Exception e) {
-                    // Skip invalid app entry
+                    // Skip invalid entry
                 }
             }
 
@@ -217,18 +219,22 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean openApp(String packageName) {
-            if (packageName == null ||
-                !launchablePackages.contains(packageName)) {
-                return false;
-            }
 
-            runOnUiThread(() -> launchPackage(packageName));
+            if (packageName == null) return false;
+
+            final boolean[] result = {false};
+
+            runOnUiThread(() -> {
+                result[0] = launchPackage(packageName);
+            });
+
             return true;
         }
     }
 
     // Microphone permission
     private void handleMicPermission(PermissionRequest request) {
+
         if (!"https".equals(request.getOrigin().getScheme())
             || !"subhashinib06-wq.github.io".equals(
                 request.getOrigin().getHost())) {
@@ -325,8 +331,10 @@ public class MainActivity extends Activity {
                             uri.getQueryParameter("name");
 
                         if (appName != null) {
+                            setupApps();
                             openApp(appName);
                         }
+
                         return true;
                     }
                 }
@@ -377,6 +385,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+
         if (pendingRequest != null) {
             pendingRequest.deny();
             pendingRequest = null;
