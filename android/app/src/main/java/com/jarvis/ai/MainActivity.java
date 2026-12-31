@@ -1,606 +1,427 @@
-
 package com.jarvis.ai;
 
-import android.app.Activity;
-import android.os.Bundle;
-import android.os.Build;
-import android.os.Handler;
-import android.os.Looper;
 import android.Manifest;
-import android.content.Context;
+import android.app.Activity;
 import android.content.Intent;
-import android.content.IntentFilter;
-import android.content.BroadcastReceiver;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
-import android.provider.Settings;
+import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
+import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.webkit.WebChromeClient;
-import android.webkit.PermissionRequest;
-import android.webkit.WebResourceRequest;
-import android.webkit.JavascriptInterface;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.util.Locale;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.HashMap;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
+import java.util.Locale;
+import java.util.Set;
 
 public class MainActivity extends Activity {
-
-    private WebView webView;
-    private TextToSpeech tts;
-    private boolean ttsReady = false;
-
-    private PermissionRequest pendingRequest;
-
-    private static final int MIC_REQUEST_CODE = 101;
-
-    private static final String WEBSITE_HOST =
-            "subhashinib06-wq.github.io";
 
     private static final String WEBSITE_URL =
             "https://subhashinib06-wq.github.io/Jarvis-ai/";
 
-    private final Handler handler =
-            new Handler(Looper.getMainLooper());
+    private static final String WEBSITE_HOST =
+            "subhashinib06-wq.github.io";
 
-    private final Map<String, String> appMap =
-            new HashMap<>();
+    private static final int MIC_PERMISSION_REQUEST = 501;
 
-    private BroadcastReceiver appReceiver;
+    private WebView webView;
+    private TextToSpeech textToSpeech;
+    private PermissionRequest pendingWebPermission;
 
-    // Normalize names for matching
-    private String normalize(String value) {
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
 
-        if (value == null) return "";
+        webView = new WebView(this);
+        setContentView(webView);
 
-        return value.toLowerCase(Locale.ROOT)
-                .trim()
-                .replaceAll("[^\\p{L}\\p{N}]", "");
-    }
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
 
-    // Discover all installed launcher applications
-    private synchronized JSONArray discoverApps() {
-
-        appMap.clear();
-
-        JSONArray result = new JSONArray();
-
-        PackageManager pm = getPackageManager();
-
-        Intent intent = new Intent(Intent.ACTION_MAIN);
-        intent.addCategory(Intent.CATEGORY_LAUNCHER);
-
-        List<ResolveInfo> activities =
-                pm.queryIntentActivities(intent, 0);
-
-        Map<String, String> uniqueApps =
-                new HashMap<>();
-
-        for (ResolveInfo info : activities) {
-
-            try {
-
-                String packageName =
-                        info.activityInfo.packageName;
-
-                String label =
-                        info.loadLabel(pm).toString();
-
-                if (packageName == null ||
-                        label == null ||
-                        label.trim().isEmpty()) {
-                    continue;
-                }
-
-                uniqueApps.put(packageName, label);
-
-            } catch (Exception ignored) {
-            }
-        }
-
-        List<Map.Entry<String, String>> sortedApps =
-                new ArrayList<>(uniqueApps.entrySet());
-
-        Collections.sort(
-                sortedApps,
-                Comparator.comparing(
-                        Map.Entry::getValue,
-                        String.CASE_INSENSITIVE_ORDER
-                )
+        webView.addJavascriptInterface(
+                new AndroidTTSBridge(), "AndroidTTS"
         );
 
-        for (Map.Entry<String, String> entry : sortedApps) {
+        webView.addJavascriptInterface(
+                new JarvisAppsBridge(), "JarvisApps"
+        );
 
-            String packageName = entry.getKey();
-            String label = entry.getValue();
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                runOnUiThread(() -> {
+                    Uri origin = request.getOrigin();
 
-            appMap.put(normalize(label), packageName);
+                    boolean trusted = origin != null
+                            && "https".equalsIgnoreCase(origin.getScheme())
+                            && WEBSITE_HOST.equalsIgnoreCase(origin.getHost());
 
-            try {
+                    if (!trusted) {
+                        request.deny();
+                        return;
+                    }
 
-                JSONObject item = new JSONObject();
+                    boolean asksForAudio = false;
 
-                item.put("name", label);
-                item.put("packageName", packageName);
+                    for (String resource : request.getResources()) {
+                        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE
+                                .equals(resource)) {
+                            asksForAudio = true;
+                            break;
+                        }
+                    }
 
-                result.put(item);
+                    if (!asksForAudio) {
+                        request.deny();
+                        return;
+                    }
 
-            } catch (Exception ignored) {
-            }
-        }
+                    if (checkSelfPermission(
+                            Manifest.permission.RECORD_AUDIO
+                    ) != PackageManager.PERMISSION_GRANTED) {
 
-        return result;
-    }
+                        pendingWebPermission = request;
 
-    // Return app list to JavaScript
-    private String getAppsJson() {
+                        requestPermissions(
+                                new String[]{
+                                        Manifest.permission.RECORD_AUDIO
+                                },
+                                MIC_PERMISSION_REQUEST
+                        );
 
-        return discoverApps().toString();
-    }
-
-    // Find package using app display name
-    private synchronized String findPackage(String appName) {
-
-        String requested = normalize(appName);
-
-        if (requested.isEmpty()) return null;
-
-        discoverApps();
-
-        String exact = appMap.get(requested);
-
-        if (exact != null) return exact;
-
-        String matchedPackage = null;
-
-        for (Map.Entry<String, String> entry :
-                appMap.entrySet()) {
-
-            String label = entry.getKey();
-
-            if (label.length() < 3 ||
-                    requested.length() < 3) {
-                continue;
-            }
-
-            if (label.contains(requested) ||
-                    requested.contains(label)) {
-
-                if (matchedPackage != null &&
-                        !matchedPackage.equals(entry.getValue())) {
-                    return null;
-                }
-
-                matchedPackage = entry.getValue();
-            }
-        }
-
-        return matchedPackage;
-    }
-
-    // Launch an application by package name
-    private boolean launchPackage(String packageName) {
-
-        if (packageName == null ||
-                packageName.trim().isEmpty()) {
-            return false;
-        }
-
-        try {
-
-            Intent launchIntent =
-                    getPackageManager()
-                            .getLaunchIntentForPackage(
-                                    packageName.trim()
-                            );
-
-            if (launchIntent == null) return false;
-
-            launchIntent.addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK
-            );
-
-            startActivity(launchIntent);
-
-            return true;
-
-        } catch (Exception e) {
-
-            return false;
-        }
-    }
-
-    // Launch by display name
-    private boolean openAppByName(String appName) {
-
-        String packageName = findPackage(appName);
-
-        if (packageName == null) return false;
-
-        return launchPackage(packageName);
-    }
-
-    // Text to speech
-    private void setupTTS() {
-
-        tts = new TextToSpeech(this, status -> {
-
-            ttsReady =
-                    status == TextToSpeech.SUCCESS;
-
-            if (ttsReady && tts != null) {
-                tts.setSpeechRate(0.9f);
+                    } else {
+                        request.grant(new String[]{
+                                PermissionRequest.RESOURCE_AUDIO_CAPTURE
+                        });
+                    }
+                });
             }
         });
+
+        webView.setWebViewClient(new WebViewClient() {
+
+            @Override
+            public boolean shouldOverrideUrlLoading(
+                    WebView view,
+                    WebResourceRequest request) {
+                return handleUrl(request.getUrl());
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(
+                    WebView view,
+                    String url) {
+                return handleUrl(Uri.parse(url));
+            }
+        });
+
+        initializeTTS();
+        webView.loadUrl(WEBSITE_URL);
     }
 
-    private void speakText(
-            String message,
-            String language
-    ) {
+    private boolean handleUrl(Uri uri) {
+        if (uri == null) return true;
 
-        if (tts == null ||
-                !ttsReady ||
-                message == null ||
-                message.trim().isEmpty()) {
-            return;
+        String scheme = uri.getScheme();
+        String host = uri.getHost();
+
+        if ("https".equalsIgnoreCase(scheme)
+                && WEBSITE_HOST.equalsIgnoreCase(host)) {
+            return false;
         }
 
-        Locale locale =
-                language != null &&
-                language.toLowerCase(Locale.ROOT)
-                        .startsWith("te")
-                ? Locale.forLanguageTag("te-IN")
-                : Locale.forLanguageTag("en-IN");
+        if (!"jarvis".equalsIgnoreCase(scheme)) return true;
 
-        int result = tts.setLanguage(locale);
+        String command = host == null ? "" : host;
 
-        if (result == TextToSpeech.LANG_MISSING_DATA ||
-                result == TextToSpeech.LANG_NOT_SUPPORTED) {
+        switch (command) {
+            case "settings":
+                openSystemSettings(
+                        new Intent(
+                                android.provider.Settings.ACTION_SETTINGS
+                        )
+                );
+                return true;
 
-            tts.setLanguage(Locale.getDefault());
+            case "wifi-settings":
+                openSystemSettings(
+                        new Intent(
+                                android.provider.Settings.ACTION_WIFI_SETTINGS
+                        )
+                );
+                return true;
+
+            case "bluetooth-settings":
+                openSystemSettings(
+                        new Intent(
+                                android.provider.Settings.ACTION_BLUETOOTH_SETTINGS
+                        )
+                );
+                return true;
+
+            case "app":
+                String appName = uri.getQueryParameter("name");
+                if (appName != null) {
+                    openAppByNameInternal(appName);
+                }
+                return true;
+
+            default:
+                return true;
         }
+    }
 
-        tts.speak(
-                message,
-                TextToSpeech.QUEUE_FLUSH,
-                null,
-                "JARVIS_TTS"
+    private void openSystemSettings(Intent intent) {
+        try {
+            startActivity(intent);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private void initializeTTS() {
+        textToSpeech = new TextToSpeech(
+                getApplicationContext(),
+                status -> {
+                    if (status == TextToSpeech.SUCCESS
+                            && textToSpeech != null) {
+                        textToSpeech.setLanguage(
+                                new Locale("en", "IN")
+                        );
+                    }
+                }
         );
     }
 
-    // Voice bridge
-    private class JarvisVoice {
+    public class AndroidTTSBridge {
 
         @JavascriptInterface
-        public void speak(String message) {
-
-            handler.post(() ->
-                    speakText(message, "en-IN")
-            );
+        public void speak(String text) {
+            speak(text, "en-IN");
         }
 
         @JavascriptInterface
-        public void speak(
-                String message,
-                String language
-        ) {
+        public void speak(String text, String language) {
+            if (text == null || textToSpeech == null) return;
 
-            handler.post(() ->
-                    speakText(message, language)
-            );
+            runOnUiThread(() -> {
+                if (textToSpeech == null) return;
+
+                Locale locale = language != null
+                        && language.toLowerCase(Locale.ROOT)
+                        .startsWith("te")
+                        ? new Locale("te", "IN")
+                        : new Locale("en", "IN");
+
+                int result = textToSpeech.setLanguage(locale);
+
+                if (result == TextToSpeech.LANG_MISSING_DATA
+                        || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    textToSpeech.setLanguage(
+                            new Locale("en", "IN")
+                    );
+                }
+
+                textToSpeech.speak(
+                        text,
+                        TextToSpeech.QUEUE_FLUSH,
+                        null,
+                        "JARVIS_TTS"
+                );
+            });
         }
 
         @JavascriptInterface
         public void stop() {
-
-            handler.post(() -> {
-
-                if (tts != null) {
-                    tts.stop();
+            runOnUiThread(() -> {
+                if (textToSpeech != null) {
+                    textToSpeech.stop();
                 }
             });
         }
     }
 
-    // App launcher JavaScript bridge
-    private class JarvisApps {
+    public class JarvisAppsBridge {
 
         @JavascriptInterface
         public String getAppsJson() {
-
-            return MainActivity.this.getAppsJson();
+            return getInstalledAppsJson();
         }
 
         @JavascriptInterface
         public boolean openApp(String packageName) {
-
-            if (packageName == null ||
-                    packageName.trim().isEmpty()) {
+            if (packageName == null
+                    || packageName.trim().isEmpty()) {
                 return false;
             }
 
-            Intent launchIntent =
-                    getPackageManager()
-                            .getLaunchIntentForPackage(
-                                    packageName.trim()
-                            );
+            Intent launchIntent = getPackageManager()
+                    .getLaunchIntentForPackage(packageName);
 
             if (launchIntent == null) return false;
 
-            handler.post(() -> {
-
-                launchPackage(packageName);
+            runOnUiThread(() -> {
+                try {
+                    launchIntent.addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK
+                    );
+                    startActivity(launchIntent);
+                } catch (Exception e) {
+                    e.printStackTrace();
+                }
             });
 
+            // True means launch request queued, not confirmed app launch.
             return true;
         }
 
         @JavascriptInterface
         public boolean openAppByName(String appName) {
+            if (appName == null || appName.trim().isEmpty()) {
+                return false;
+            }
 
-            if (appName == null) return false;
+            runOnUiThread(() ->
+                    openAppByNameInternal(appName)
+            );
 
-            String packageName = findPackage(appName);
-
-            if (packageName == null) return false;
-
-            return openApp(packageName);
+            return true;
         }
     }
 
-    // Refresh list when apps are installed or removed
-    private void registerAppReceiver() {
+    private String getInstalledAppsJson() {
+        JSONArray apps = new JSONArray();
+        Set<String> seenPackages = new HashSet<>();
 
-        appReceiver = new BroadcastReceiver() {
+        Intent intent = new Intent(Intent.ACTION_MAIN);
+        intent.addCategory(Intent.CATEGORY_LAUNCHER);
 
-            @Override
-            public void onReceive(
-                    Context context,
-                    Intent intent
-            ) {
-
-                discoverApps();
-
-                if (webView != null) {
-
-                    webView.post(() ->
-                            webView.evaluateJavascript(
-                                    "if(window.loadInstalledApps){" +
-                                    "window.loadInstalledApps();" +
-                                    "}",
-                                    null
-                            )
+        try {
+            List<ResolveInfo> results =
+                    getPackageManager().queryIntentActivities(
+                            intent,
+                            PackageManager.MATCH_ALL
                     );
+
+            for (ResolveInfo info : results) {
+                if (info.activityInfo == null) continue;
+
+                String packageName =
+                        info.activityInfo.packageName;
+
+                if (packageName == null
+                        || packageName.equals(getPackageName())
+                        || !seenPackages.add(packageName)) {
+                    continue;
                 }
-            }
-        };
 
-        IntentFilter filter = new IntentFilter();
+                CharSequence label =
+                        info.loadLabel(getPackageManager());
 
-        filter.addAction(Intent.ACTION_PACKAGE_ADDED);
-        filter.addAction(Intent.ACTION_PACKAGE_REMOVED);
-        filter.addAction(Intent.ACTION_PACKAGE_CHANGED);
+                JSONObject app = new JSONObject();
 
-        filter.addDataScheme("package");
-
-        if (Build.VERSION.SDK_INT >= 33) {
-
-            registerReceiver(
-                    appReceiver,
-                    filter,
-                    Context.RECEIVER_EXPORTED
-            );
-
-        } else {
-
-            registerReceiver(
-                    appReceiver,
-                    filter
-            );
-        }
-    }
-
-    // Check microphone permission
-    private void handleMicPermission(
-            PermissionRequest request
-    ) {
-
-        Uri origin = request.getOrigin();
-
-        if (origin == null ||
-                !"https".equals(origin.getScheme()) ||
-                !WEBSITE_HOST.equals(origin.getHost())) {
-
-            request.deny();
-            return;
-        }
-
-        String[] resources = request.getResources();
-
-        for (String resource : resources) {
-
-            if (!PermissionRequest.RESOURCE_AUDIO_CAPTURE
-                    .equals(resource)) {
-
-                request.deny();
-                return;
-            }
-        }
-
-        if (checkSelfPermission(
-                Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED) {
-
-            request.grant(new String[]{
-                    PermissionRequest.RESOURCE_AUDIO_CAPTURE
-            });
-
-        } else {
-
-            pendingRequest = request;
-
-            requestPermissions(
-                    new String[]{
-                            Manifest.permission.RECORD_AUDIO
-                    },
-                    MIC_REQUEST_CODE
-            );
-        }
-    }
-
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-
-        super.onCreate(savedInstanceState);
-
-        discoverApps();
-
-        setupTTS();
-
-        registerAppReceiver();
-
-        webView = new WebView(this);
-
-        webView.getSettings().setJavaScriptEnabled(true);
-        webView.getSettings().setDomStorageEnabled(true);
-
-        webView.addJavascriptInterface(
-                new JarvisVoice(),
-                "AndroidTTS"
-        );
-
-        webView.addJavascriptInterface(
-                new JarvisApps(),
-                "JarvisApps"
-        );
-
-        webView.setWebChromeClient(
-                new WebChromeClient() {
-
-            @Override
-            public void onPermissionRequest(
-                    PermissionRequest request
-            ) {
-
-                runOnUiThread(() ->
-                        handleMicPermission(request)
+                app.put(
+                        "name",
+                        label == null ? packageName : label.toString()
                 );
+
+                app.put("packageName", packageName);
+                apps.put(app);
             }
-        });
 
-        webView.setWebViewClient(
-                new WebViewClient() {
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
 
-            @Override
-            public boolean shouldOverrideUrlLoading(
-                    WebView view,
-                    WebResourceRequest request
-            ) {
-
-                Uri uri = request.getUrl();
-
-                if (uri == null) return true;
-
-                if (request.isForMainFrame() &&
-                        "jarvis".equals(uri.getScheme())) {
-
-                    String command = uri.getHost();
-
-                    try {
-
-                        if ("settings".equals(command)) {
-
-                            startActivity(
-                                    new Intent(
-                                            Settings.ACTION_SETTINGS
-                                    )
-                            );
-
-                            return true;
-                        }
-
-                        if ("wifi-settings".equals(command)) {
-
-                            startActivity(
-                                    new Intent(
-                                            Settings.ACTION_WIFI_SETTINGS
-                                    )
-                            );
-
-                            return true;
-                        }
-
-                        if ("bluetooth-settings".equals(command)) {
-
-                            startActivity(
-                                    new Intent(
-                                            Settings.ACTION_BLUETOOTH_SETTINGS
-                                    )
-                            );
-
-                            return true;
-                        }
-
-                        if ("app".equals(command)) {
-
-                            String name =
-                                    uri.getQueryParameter("name");
-
-                            if (name != null) {
-                                openAppByName(name);
-                            }
-
-                            return true;
-                        }
-
-                    } catch (Exception ignored) {
-
-                        return true;
-                    }
-                }
-
-                if ("https".equals(uri.getScheme()) &&
-                        WEBSITE_HOST.equals(uri.getHost())) {
-
-                    return false;
-                }
-
-                return true;
-            }
-        });
-
-        setContentView(webView);
-
-        webView.loadUrl(WEBSITE_URL);
+        return apps.toString();
     }
 
-    @Override
-    protected void onResume() {
+    private void openAppByNameInternal(String appName) {
+        String wanted = normalize(appName);
+        if (wanted.isEmpty()) return;
 
-        super.onResume();
+        Intent query = new Intent(Intent.ACTION_MAIN);
+        query.addCategory(Intent.CATEGORY_LAUNCHER);
 
-        if (webView != null) {
-            discoverApps();
+        try {
+            List<ResolveInfo> results =
+                    getPackageManager().queryIntentActivities(
+                            query,
+                            PackageManager.MATCH_ALL
+                    );
+
+            ResolveInfo exact = null;
+            ResolveInfo partial = null;
+            int partialCount = 0;
+
+            for (ResolveInfo info : results) {
+                if (info.activityInfo == null) continue;
+
+                CharSequence label =
+                        info.loadLabel(getPackageManager());
+
+                String candidate = normalize(
+                        label == null ? "" : label.toString()
+                );
+
+                if (candidate.equals(wanted)) {
+                    exact = info;
+                    break;
+                }
+
+                if (candidate.length() >= 3
+                        && wanted.length() >= 3
+                        && (candidate.contains(wanted)
+                        || wanted.contains(candidate))) {
+                    partial = info;
+                    partialCount++;
+                }
+            }
+
+            ResolveInfo selected = exact != null
+                    ? exact
+                    : (partialCount == 1 ? partial : null);
+
+            if (selected != null) {
+                Intent launchIntent =
+                        getPackageManager().getLaunchIntentForPackage(
+                                selected.activityInfo.packageName
+                        );
+
+                if (launchIntent != null) {
+                    startActivity(launchIntent);
+                }
+            }
+
+        } catch (Exception e) {
+            e.printStackTrace();
         }
+    }
+
+    private String normalize(String value) {
+        if (value == null) return "";
+
+        return value.toLowerCase(Locale.ROOT)
+                .replaceAll("[^\\p{L}\\p{N}]", "");
     }
 
     @Override
     public void onRequestPermissionsResult(
             int requestCode,
             String[] permissions,
-            int[] grantResults
-    ) {
+            int[] grantResults) {
 
         super.onRequestPermissionsResult(
                 requestCode,
@@ -608,75 +429,55 @@ public class MainActivity extends Activity {
                 grantResults
         );
 
-        if (requestCode == MIC_REQUEST_CODE &&
-                pendingRequest != null) {
+        if (requestCode == MIC_PERMISSION_REQUEST
+                && pendingWebPermission != null) {
 
-            if (grantResults.length > 0 &&
-                    grantResults[0] ==
-                    PackageManager.PERMISSION_GRANTED) {
+            if (grantResults.length > 0
+                    && grantResults[0]
+                    == PackageManager.PERMISSION_GRANTED) {
 
-                pendingRequest.grant(new String[]{
+                pendingWebPermission.grant(new String[]{
                         PermissionRequest.RESOURCE_AUDIO_CAPTURE
                 });
 
             } else {
-
-                pendingRequest.deny();
+                pendingWebPermission.deny();
             }
 
-            pendingRequest = null;
+            pendingWebPermission = null;
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView != null && webView.canGoBack()) {
+            webView.goBack();
+        } else {
+            super.onBackPressed();
         }
     }
 
     @Override
     protected void onDestroy() {
-
-        if (pendingRequest != null) {
-
-            pendingRequest.deny();
-            pendingRequest = null;
+        if (pendingWebPermission != null) {
+            pendingWebPermission.deny();
+            pendingWebPermission = null;
         }
 
-        if (appReceiver != null) {
-
-            try {
-                unregisterReceiver(appReceiver);
-            } catch (Exception ignored) {
-            }
-
-            appReceiver = null;
-        }
-
-        if (tts != null) {
-
-            tts.stop();
-            tts.shutdown();
-            tts = null;
+        if (textToSpeech != null) {
+            textToSpeech.stop();
+            textToSpeech.shutdown();
+            textToSpeech = null;
         }
 
         if (webView != null) {
-
             webView.removeJavascriptInterface("AndroidTTS");
             webView.removeJavascriptInterface("JarvisApps");
-
+            webView.stopLoading();
             webView.destroy();
             webView = null;
         }
 
         super.onDestroy();
-    }
-
-    @Override
-    public void onBackPressed() {
-
-        if (webView != null &&
-                webView.canGoBack()) {
-
-            webView.goBack();
-
-        } else {
-
-            super.onBackPressed();
-        }
     }
 }
