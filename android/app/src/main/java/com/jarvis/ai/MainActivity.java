@@ -4,7 +4,7 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.Manifest;
 import android.content.pm.PackageManager;
-import android.content.pm.ApplicationInfo;
+import android.content.pm.ResolveInfo;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.WebChromeClient;
@@ -17,8 +17,13 @@ import android.net.Uri;
 import android.speech.tts.TextToSpeech;
 import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.Locale;
 import java.util.List;
 
@@ -26,42 +31,50 @@ public class MainActivity extends Activity {
 
     private WebView webView;
     private PermissionRequest pendingRequest;
+
     private static final int MIC_REQUEST_CODE = 101;
+
     private TextToSpeech textToSpeech;
     private boolean ttsReady = false;
 
     private final Map<String, String> apps = new HashMap<>();
+    private final Set<String> launchablePackages = new HashSet<>();
 
     private String normalize(String value) {
+        if (value == null) return "";
         return value.toLowerCase(Locale.ROOT).trim();
     }
 
+    // Discover apps that have launcher activities
     private void setupApps() {
         apps.clear();
+        launchablePackages.clear();
 
         Intent intent = new Intent(Intent.ACTION_MAIN);
         intent.addCategory(Intent.CATEGORY_LAUNCHER);
 
-        List<ApplicationInfo> installed =
-            getPackageManager().getInstalledApplications(
-                PackageManager.GET_META_DATA
-            );
+        List<ResolveInfo> activities =
+            getPackageManager().queryIntentActivities(intent, 0);
 
-        for (ApplicationInfo info : installed) {
-            Intent launch = getPackageManager()
-                .getLaunchIntentForPackage(info.packageName);
+        for (ResolveInfo info : activities) {
+            if (info.activityInfo == null) continue;
 
-            if (launch != null) {
-                String label = getPackageManager()
-                    .getApplicationLabel(info).toString();
+            String packageName = info.activityInfo.packageName;
 
-                apps.put(normalize(label), info.packageName);
+            if (packageName == null) continue;
+
+            String label = info.loadLabel(getPackageManager()).toString();
+
+            if (!launchablePackages.contains(packageName)) {
+                launchablePackages.add(packageName);
+                apps.put(normalize(label), packageName);
             }
         }
 
         apps.put("settings", "android.settings");
     }
 
+    // Open app using its package name
     private void openApp(String appName) {
         String name = normalize(appName);
 
@@ -79,6 +92,18 @@ public class MainActivity extends Activity {
             return;
         }
 
+        launchPackage(packageName);
+    }
+
+    private void launchPackage(String packageName) {
+        if (packageName == null ||
+            !launchablePackages.contains(packageName)) {
+            Toast.makeText(this,
+                "App not found",
+                Toast.LENGTH_SHORT).show();
+            return;
+        }
+
         try {
             Intent launch = getPackageManager()
                 .getLaunchIntentForPackage(packageName);
@@ -90,6 +115,7 @@ public class MainActivity extends Activity {
                     "App unavailable",
                     Toast.LENGTH_SHORT).show();
             }
+
         } catch (Exception e) {
             Toast.makeText(this,
                 "Unable to open app",
@@ -97,38 +123,57 @@ public class MainActivity extends Activity {
         }
     }
 
+    // Text to speech
     private void setupTextToSpeech() {
         textToSpeech = new TextToSpeech(this, status -> {
             ttsReady = status == TextToSpeech.SUCCESS;
         });
     }
 
+    private void speakText(String message, String language) {
+        if (textToSpeech == null || !ttsReady ||
+            message == null || message.trim().isEmpty()) {
+            return;
+        }
+
+        Locale locale = language != null &&
+            language.toLowerCase(Locale.ROOT).startsWith("te")
+            ? Locale.forLanguageTag("te-IN")
+            : Locale.forLanguageTag("en-IN");
+
+        int result = textToSpeech.setLanguage(locale);
+
+        if (result == TextToSpeech.LANG_MISSING_DATA ||
+            result == TextToSpeech.LANG_NOT_SUPPORTED) {
+            textToSpeech.setLanguage(Locale.getDefault());
+        }
+
+        textToSpeech.setSpeechRate(0.9f);
+
+        textToSpeech.speak(
+            message,
+            TextToSpeech.QUEUE_FLUSH,
+            null,
+            "JARVIS_VOICE"
+        );
+    }
+
     private class JarvisVoice {
 
+        // Supports HTML calling speak(text)
+        @JavascriptInterface
+        public void speak(String message) {
+            runOnUiThread(() ->
+                speakText(message, "en-IN")
+            );
+        }
+
+        // Supports HTML calling speak(text, language)
         @JavascriptInterface
         public void speak(String message, String language) {
-            runOnUiThread(() -> {
-                if (textToSpeech == null || !ttsReady
-                    || message == null || message.trim().isEmpty()) {
-                    return;
-                }
-
-                Locale locale = language != null &&
-                    language.toLowerCase(Locale.ROOT).startsWith("te")
-                    ? Locale.forLanguageTag("te-IN")
-                    : Locale.forLanguageTag("en-IN");
-
-                int result = textToSpeech.setLanguage(locale);
-
-                if (result == TextToSpeech.LANG_MISSING_DATA ||
-                    result == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    textToSpeech.setLanguage(Locale.getDefault());
-                }
-
-                textToSpeech.setSpeechRate(0.9f);
-                textToSpeech.speak(message,
-                    TextToSpeech.QUEUE_FLUSH, null, "JARVIS_VOICE");
-            });
+            runOnUiThread(() ->
+                speakText(message, language)
+            );
         }
 
         @JavascriptInterface
@@ -141,6 +186,48 @@ public class MainActivity extends Activity {
         }
     }
 
+    // JavaScript bridge for installed apps
+    private class JarvisApps {
+
+        @JavascriptInterface
+        public String getAppsJson() {
+            JSONArray array = new JSONArray();
+
+            for (Map.Entry<String, String> entry : apps.entrySet()) {
+                String packageName = entry.getValue();
+
+                if (packageName == null ||
+                    packageName.equals("android.settings")) {
+                    continue;
+                }
+
+                try {
+                    JSONObject item = new JSONObject();
+                    item.put("name", entry.getKey());
+                    item.put("packageName", packageName);
+                    array.put(item);
+
+                } catch (Exception e) {
+                    // Skip invalid app entry
+                }
+            }
+
+            return array.toString();
+        }
+
+        @JavascriptInterface
+        public boolean openApp(String packageName) {
+            if (packageName == null ||
+                !launchablePackages.contains(packageName)) {
+                return false;
+            }
+
+            runOnUiThread(() -> launchPackage(packageName));
+            return true;
+        }
+    }
+
+    // Microphone permission
     private void handleMicPermission(PermissionRequest request) {
         if (!"https".equals(request.getOrigin().getScheme())
             || !"subhashinib06-wq.github.io".equals(
@@ -165,6 +252,7 @@ public class MainActivity extends Activity {
 
         } else {
             pendingRequest = request;
+
             requestPermissions(
                 new String[] { Manifest.permission.RECORD_AUDIO },
                 MIC_REQUEST_CODE
@@ -180,10 +268,17 @@ public class MainActivity extends Activity {
         setupTextToSpeech();
 
         webView = new WebView(this);
+
         webView.getSettings().setJavaScriptEnabled(true);
         webView.getSettings().setDomStorageEnabled(true);
 
-        webView.addJavascriptInterface(new JarvisVoice(), "AndroidTTS");
+        webView.addJavascriptInterface(
+            new JarvisVoice(), "AndroidTTS"
+        );
+
+        webView.addJavascriptInterface(
+            new JarvisApps(), "JarvisApps"
+        );
 
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -205,24 +300,29 @@ public class MainActivity extends Activity {
                     String command = uri.getHost();
 
                     if ("settings".equals(command)) {
-                        startActivity(new Intent(Settings.ACTION_SETTINGS));
+                        startActivity(
+                            new Intent(Settings.ACTION_SETTINGS)
+                        );
                         return true;
                     }
 
                     if ("wifi-settings".equals(command)) {
-                        startActivity(new Intent(
-                            Settings.ACTION_WIFI_SETTINGS));
+                        startActivity(
+                            new Intent(Settings.ACTION_WIFI_SETTINGS)
+                        );
                         return true;
                     }
 
                     if ("bluetooth-settings".equals(command)) {
-                        startActivity(new Intent(
-                            Settings.ACTION_BLUETOOTH_SETTINGS));
+                        startActivity(
+                            new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                        );
                         return true;
                     }
 
                     if ("app".equals(command)) {
-                        String appName = uri.getQueryParameter("name");
+                        String appName =
+                            uri.getQueryParameter("name");
 
                         if (appName != null) {
                             openApp(appName);
@@ -254,17 +354,23 @@ public class MainActivity extends Activity {
         int[] grantResults) {
 
         super.onRequestPermissionsResult(
-            requestCode, permissions, grantResults);
+            requestCode, permissions, grantResults
+        );
 
-        if (requestCode == MIC_REQUEST_CODE && pendingRequest != null) {
+        if (requestCode == MIC_REQUEST_CODE &&
+            pendingRequest != null) {
+
             if (grantResults.length > 0 &&
                 grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+
                 pendingRequest.grant(new String[] {
                     PermissionRequest.RESOURCE_AUDIO_CAPTURE
                 });
+
             } else {
                 pendingRequest.deny();
             }
+
             pendingRequest = null;
         }
     }
@@ -283,6 +389,7 @@ public class MainActivity extends Activity {
 
         if (webView != null) {
             webView.removeJavascriptInterface("AndroidTTS");
+            webView.removeJavascriptInterface("JarvisApps");
             webView.destroy();
         }
 
@@ -291,7 +398,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (webView.canGoBack()) {
+        if (webView != null && webView.canGoBack()) {
             webView.goBack();
         } else {
             super.onBackPressed();
