@@ -19,405 +19,366 @@ body{
  text-align:center;
 }
 
-h1{
- font-size:32px;
- text-shadow:0 0 15px #00eaff;
-}
-
-.core{
- width:145px;
- height:145px;
- margin:25px auto;
- border:4px solid #00eaff;
- border-radius:50%;
- box-shadow:0 0 25px #00eaff,inset 0 0 25px #00eaff;
- display:flex;
- align-items:center;
- justify-content:center;
- font-size:25px;
- font-weight:bold;
- animation:pulse 2s infinite;
-}
-
-@keyframes pulse{
- 50%{
-  box-shadow:0 0 45px #00eaff,inset 0 0 35px #00eaff;
- }
-}
-
 .container{
- max-width:500px;
+ max-width:600px;
  margin:auto;
 }
 
-select,input,button{
- width:100%;
- padding:14px;
+h1{
+ font-size:32px;
+ letter-spacing:4px;
+ text-shadow:0 0 15px #00eaff;
+}
+
+#status{
+ margin:15px 0;
+ color:#8cefff;
+ font-size:14px;
+}
+
+#chat{
+ height:310px;
+ overflow-y:auto;
+ padding:15px;
+ border:1px solid #087b91;
+ border-radius:12px;
+ background:#061321;
+ text-align:left;
+ margin-bottom:15px;
+}
+
+.message{
+ padding:10px;
  margin:8px 0;
- border-radius:10px;
- border:1px solid #00eaff;
- background:#061626;
+ border-radius:8px;
+ line-height:1.5;
+ overflow-wrap:anywhere;
+}
+
+.user{
+ background:#073b4c;
+ color:#fff;
+}
+
+.jarvis{
+ background:#102538;
  color:#00eaff;
- font-size:16px;
+}
+
+.controls{
+ display:flex;
+ gap:8px;
+ margin:12px 0;
+}
+
+input,select{
+ width:100%;
+ padding:13px;
+ border-radius:8px;
+ border:1px solid #00bcd4;
+ background:#061321;
+ color:white;
+ font-size:15px;
 }
 
 button{
- background:#003447;
+ padding:13px 17px;
+ border:0;
+ border-radius:8px;
+ background:#00cfe8;
+ color:#00131b;
  font-weight:bold;
  cursor:pointer;
 }
 
 button:active{
- background:#00758a;
+ background:#008da3;
 }
 
-#status{
- margin:15px 0;
- color:#00ff9d;
+#micBtn{
+ width:100%;
+ margin-top:8px;
 }
 
-#chat{
- min-height:100px;
- max-height:300px;
- overflow-y:auto;
- padding:12px;
- margin:15px 0;
- border:1px solid #075b70;
- border-radius:10px;
- text-align:left;
- white-space:pre-wrap;
+#sendBtn{
+ min-width:85px;
 }
 
-.message{
- margin:10px 0;
- line-height:1.5;
- overflow-wrap:anywhere;
+@media(max-width:400px){
+ .controls{gap:5px}
+ button{padding:12px}
 }
 </style>
 </head>
 
 <body>
-
-<h1>JARVIS AI</h1>
-<p>YOUR PERSONAL AI ASSISTANT</p>
-
-<div class="core">J.A.R.V.I.S</div>
-
 <div class="container">
 
+<h1>JARVIS AI</h1>
+<div id="status">JARVIS ONLINE</div>
+
+<div class="controls">
 <select id="voiceLanguage">
- <option value="te-IN">Telugu Voice</option>
- <option value="en-IN">English Voice</option>
+<option value="te-IN">Telugu</option>
+<option value="en-IN">English</option>
 </select>
+</div>
 
-<div id="status">SYSTEM INTERFACE READY</div>
+<div id="chat">
+<div class="message jarvis">
+Namaskaram Sir! నేను మీ JARVIS. మీకు ఎలా సహాయం చేయగలను?
+</div>
+</div>
 
-<div id="chat"></div>
+<div class="controls">
+<input id="userInput" type="text"
+placeholder="Message JARVIS..."
+autocomplete="off">
+<button id="sendBtn" onclick="sendMessage()">SEND</button>
+</div>
 
-<input
- id="message"
- type="text"
- placeholder="Ask JARVIS anything..."
->
-
-<button onclick="sendMessage()">SEND</button>
-<button onclick="startVoice()">VOICE INPUT</button>
-<button onclick="stopVoice()">STOP VOICE</button>
+<button id="micBtn" onclick="startListening()">🎤 SPEAK</button>
 
 </div>
 
 <script>
+"use strict";
 
-const WORKER_URL=
+const WORKER_URL =
 "https://jarvis-ai-brain.subhashini-b06.workers.dev";
 
-const chat=document.getElementById("chat");
-const statusText=document.getElementById("status");
-const messageInput=document.getElementById("message");
-const languageSelect=document.getElementById("voiceLanguage");
+const chat = document.getElementById("chat");
+const input = document.getElementById("userInput");
+const statusText = document.getElementById("status");
+const languageSelect = document.getElementById("voiceLanguage");
 
-let speechVoices=[];
-let currentRecognition=null;
+let recognition = null;
+let isListening = false;
+let installedApps = [];
 
-/* VOICE LIST */
+/* CHAT DISPLAY */
 
-function loadVoices(){
- if("speechSynthesis" in window){
-  speechVoices=window.speechSynthesis.getVoices();
- }
-}
-
-if("speechSynthesis" in window){
- loadVoices();
- window.speechSynthesis.onvoiceschanged=loadVoices;
-}
-
-/* CHAT */
-
-function addMessage(sender,text){
- const div=document.createElement("div");
- div.className="message";
- div.textContent=sender+": "+text;
+function addMessage(message, type){
+ const div = document.createElement("div");
+ div.className = "message " + type;
+ div.textContent = message;
  chat.appendChild(div);
- chat.scrollTop=chat.scrollHeight;
+ chat.scrollTop = chat.scrollHeight;
+}
+
+function setStatus(message){
+ statusText.textContent = message;
 }
 
 /* VOICE OUTPUT */
 
 function speak(text){
+ if(!text) return;
 
- const hasTelugu=/[\u0C00-\u0C7F]/.test(text);
-
- const targetLang=
- hasTelugu ? "te-IN" : languageSelect.value;
-
- /*
-  Android APK Native TextToSpeech.
-  Chrome browser uses speechSynthesis below.
- */
-
- if(window.AndroidTTS){
-
-  try{
-   window.AndroidTTS.speak(text,targetLang);
-   statusText.textContent="JARVIS SPEAKING...";
+ try{
+  if(window.AndroidTTS &&
+     typeof window.AndroidTTS.speak === "function"){
+   window.AndroidTTS.speak(text);
    return;
-  }catch(error){
-   statusText.textContent="ANDROID VOICE ERROR";
   }
+
+  if("speechSynthesis" in window){
+   window.speechSynthesis.cancel();
+
+   const utterance = new SpeechSynthesisUtterance(text);
+   utterance.lang = languageSelect.value;
+   utterance.rate = 0.9;
+
+   window.speechSynthesis.speak(utterance);
+  }
+ }catch(error){
+  console.error("Voice output error:", error);
  }
-
- /* Browser Voice Output */
-
- if(!("speechSynthesis" in window)){
-  statusText.textContent="VOICE OUTPUT NOT SUPPORTED";
-  return;
- }
-
- window.speechSynthesis.cancel();
-
- const speech=new SpeechSynthesisUtterance(text);
-
- speech.lang=targetLang;
- speech.rate=0.9;
- speech.pitch=1;
- speech.volume=1;
-
- loadVoices();
-
- const matchingVoice=speechVoices.find(v=>
-  v.lang.toLowerCase()===targetLang.toLowerCase()
- );
-
- const languageVoice=matchingVoice ||
- speechVoices.find(v=>
-  v.lang.toLowerCase().startsWith(
-   targetLang.substring(0,2).toLowerCase()
-  )
- );
-
- if(languageVoice){
-  speech.voice=languageVoice;
- }
-
- speech.onstart=function(){
-  statusText.textContent="JARVIS SPEAKING...";
- };
-
- speech.onend=function(){
-  statusText.textContent="JARVIS ONLINE";
- };
-
- speech.onerror=function(event){
-  statusText.textContent="VOICE OUTPUT ERROR: "+event.error;
- };
-
- setTimeout(function(){
-  window.speechSynthesis.speak(speech);
- },150);
 }
-
-/* STOP VOICE */
 
 function stopVoice(){
-
- if("speechSynthesis" in window){
-  window.speechSynthesis.cancel();
- }
-
- if(window.AndroidTTS){
-  try{
+ try{
+  if(window.AndroidTTS &&
+     typeof window.AndroidTTS.stop === "function"){
    window.AndroidTTS.stop();
-  }catch(error){}
- }
-
- if(currentRecognition){
-  try{
-   currentRecognition.stop();
-  }catch(error){}
-  currentRecognition=null;
- }
-
- statusText.textContent="VOICE STOPPED";
-}
-
-/* ANDROID COMMAND */
-
-function openAndroidCommand(command){
- statusText.textContent=
- "OPENING "+command.toUpperCase()+"...";
-
- window.location.href="jarvis://"+command;
-}
-
-/* APP ALIASES */
-
-const appAliases={
- "whatsapp":"whatsapp",
- "వాట్సాప్":"whatsapp",
-
- "instagram":"instagram",
- "ఇన్స్టాగ్రామ్":"instagram",
-
- "youtube":"youtube",
- "యూట్యూబ్":"youtube",
-
- "chrome":"chrome",
- "google chrome":"chrome",
-
- "gmail":"gmail",
- "గూగుల్ మెయిల్":"gmail",
-
- "maps":"maps",
- "google maps":"maps",
-
- "facebook":"facebook",
- "ఫేస్బుక్":"facebook",
-
- "telegram":"telegram",
- "టెలిగ్రామ్":"telegram",
-
- "spotify":"spotify",
-
- "photos":"photos",
- "google photos":"photos",
-
- "gallery":"gallery",
- "గ్యాలరీ":"gallery",
-
- "camera":"camera",
- "కెమెరా":"camera",
-
- "play store":"play store",
- "playstore":"play store"
-};
-
-/* DETECT APP */
-
-function detectAppCommand(text){
-
- let clean=text.toLowerCase().trim();
-
- const prefixes=[
-  "open ",
-  "open the ",
-  "launch ",
-  "start ",
-  "ఓపెన్ ",
-  "తెరువు ",
-  "ఓపెన్ చేయి "
- ];
-
- for(const prefix of prefixes){
-  if(clean.startsWith(prefix)){
-   clean=clean.substring(prefix.length).trim();
-   break;
   }
+
+  if("speechSynthesis" in window){
+   window.speechSynthesis.cancel();
+  }
+ }catch(error){
+  console.error(error);
  }
-
- clean=clean.replace(/\s+open$/,"").trim();
-
- return appAliases[clean]||null;
 }
 
-/* DEVICE COMMANDS */
+/* NORMALIZE APP NAMES */
+
+function normalizeName(value){
+ return String(value || "")
+  .toLowerCase()
+  .replace(/[^a-z0-9\u0C00-\u0C7F]/g,"")
+  .trim();
+}
+
+/* LOAD INSTALLED APPS FROM ANDROID BRIDGE */
+
+function loadInstalledApps(){
+ try{
+  if(window.JarvisApps &&
+     typeof window.JarvisApps.getAppsJson === "function"){
+
+   const result = window.JarvisApps.getAppsJson();
+   const apps = JSON.parse(result);
+
+   if(Array.isArray(apps)){
+    installedApps = apps.filter(app =>
+     app && app.name && app.packageName
+    );
+   }
+  }
+ }catch(error){
+  console.error("App list error:", error);
+ }
+}
+
+/* REMOVE COMMAND PREFIX */
+
+function getAppName(command){
+ let name = String(command || "").trim();
+
+ name = name.replace(
+  /^(please\s+)?(open|launch|start|run)\s+/i,""
+ );
+
+ name = name.replace(
+  /^(ప్లీజ్\s+)?(ఓపెన్|తెరువు|తెరవు|ప్రారంభించు)\s*/i,""
+ );
+
+ name = name.replace(
+  /\s*(open|launch|start)$/i,""
+ );
+
+ return name.trim();
+}
+
+/* FIND MATCHING INSTALLED APP */
+
+function findInstalledApp(command){
+ const wanted = normalizeName(getAppName(command));
+
+ if(!wanted) return null;
+
+ const exactMatches = installedApps.filter(app =>
+  normalizeName(app.name) === wanted
+ );
+
+ if(exactMatches.length === 1){
+  return exactMatches[0];
+ }
+
+ if(exactMatches.length > 1){
+  return null;
+ }
+
+ const partialMatches = installedApps.filter(app => {
+  const appName = normalizeName(app.name);
+  return wanted.length >= 4 &&
+   (appName.startsWith(wanted) || wanted.startsWith(appName));
+ });
+
+ if(partialMatches.length === 1){
+  return partialMatches[0];
+ }
+
+ return null;
+}
+
+/* OPEN PHONE APP */
+
+function openInstalledApp(app){
+ try{
+  if(!window.JarvisApps ||
+     typeof window.JarvisApps.openApp !== "function"){
+   return false;
+  }
+
+  window.JarvisApps.openApp(app.packageName);
+  setStatus("Opening " + app.name + "...");
+  return true;
+
+ }catch(error){
+  console.error("Open app error:",error);
+  return false;
+ }
+}
+
+/* PHONE COMMANDS */
 
 function handleDeviceCommand(message){
+ const command = String(message || "").trim();
+ const lower = command.toLowerCase();
 
- const text=message.toLowerCase().trim();
-
- if(
-  text.includes("open youtube")||
-  text.includes("youtube open")||
-  text.includes("open యూట్యూబ్")||
-  text.includes("యూట్యూబ్ ఓపెన్")||
-  text.includes("యూట్యూబ్ తెరువు")
- ){
-  openAndroidCommand("youtube");
+ if(/^(open|launch|start)\s+settings$/i.test(command) ||
+    /^(సెట్టింగ్స్|సెట్టింగ్స్ ఓపెన్|సెట్టింగ్స్ తెరువు)$/i.test(command)){
+  window.location.href = "jarvis://settings";
+  setStatus("Opening Settings...");
   return true;
  }
 
- if(
-  text.includes("open wifi")||
-  text.includes("wifi settings")||
-  text.includes("వైఫై ఓపెన్")
- ){
-  openAndroidCommand("wifi-settings");
+ if(/^(open|launch|start)\s+wi[\s-]?fi$/i.test(command)){
+  window.location.href = "jarvis://wifi-settings";
+  setStatus("Opening WiFi settings...");
   return true;
  }
 
- if(
-  text.includes("open bluetooth")||
-  text.includes("bluetooth settings")||
-  text.includes("బ్లూటూత్ ఓపెన్")
- ){
-  openAndroidCommand("bluetooth-settings");
+ if(/^(open|launch|start)\s+bluetooth$/i.test(command)){
+  window.location.href = "jarvis://bluetooth-settings";
+  setStatus("Opening Bluetooth settings...");
   return true;
  }
 
- if(
-  text.includes("open settings")||
-  text.includes("phone settings")||
-  text.includes("సెట్టింగ్స్ ఓపెన్")
- ){
-  openAndroidCommand("settings");
+ if(/^(open|launch|start)\s+youtube$/i.test(command)){
+  window.location.href = "jarvis://youtube";
+  setStatus("Opening YouTube...");
   return true;
  }
 
- const appName=detectAppCommand(text);
+ const app = findInstalledApp(command);
 
- if(appName){
-  openAndroidCommand(
-   "app?name="+encodeURIComponent(appName)
-  );
+ if(app){
+  if(openInstalledApp(app)){
+   addMessage("Opening " + app.name + "...","jarvis");
+   speak("Opening " + app.name);
+  }else{
+   setStatus("App bridge not available");
+   addMessage("Android app connection is not ready yet.","jarvis");
+  }
   return true;
  }
 
  return false;
 }
 
-/* SEND MESSAGE */
+/* SEND MESSAGE TO AI */
 
 async function sendMessage(){
+ const message = input.value.trim();
 
- const message=messageInput.value.trim();
+ if(!message) return;
 
- if(!message)return;
+ input.value = "";
+ addMessage(message,"user");
 
- addMessage("Sir",message);
-
- messageInput.value="";
+ stopVoice();
 
  if(handleDeviceCommand(message)){
-  addMessage("JARVIS","Opening "+message);
   return;
  }
 
- statusText.textContent="JARVIS THINKING...";
+ setStatus("JARVIS THINKING...");
 
  try{
-
-  const response=await fetch(WORKER_URL,{
+  const response = await fetch(WORKER_URL,{
    method:"POST",
    headers:{
     "Content-Type":"application/json"
@@ -428,104 +389,108 @@ async function sendMessage(){
   });
 
   if(!response.ok){
-   throw new Error("Server error");
+   throw new Error("Server error: " + response.status);
   }
 
-  const data=await response.json();
+  const data = await response.json();
 
-  const answer=
-  data.reply||"Sorry Sir, no response received.";
+  const answer =
+   data.reply || data.response || "Sorry Sir, no response received.";
 
-  addMessage("JARVIS",answer);
-
+  addMessage(answer,"jarvis");
   speak(answer);
+  setStatus("JARVIS ONLINE");
 
  }catch(error){
+  console.error("AI connection error:",error);
 
   addMessage(
-   "JARVIS",
-   "Connection error. Please try again."
+   "Connection error Sir. Please check your internet connection.",
+   "jarvis"
   );
 
-  statusText.textContent="CONNECTION ERROR";
+  setStatus("CONNECTION ERROR");
  }
 }
 
 /* ENTER KEY */
 
-messageInput.addEventListener("keydown",function(event){
-
- if(event.key==="Enter"){
+input.addEventListener("keydown",function(event){
+ if(event.key === "Enter"){
   sendMessage();
  }
-
 });
 
 /* VOICE INPUT */
 
-function startVoice(){
-
- const SpeechRecognition=
- window.SpeechRecognition||
- window.webkitSpeechRecognition;
+function startListening(){
+ const SpeechRecognition =
+  window.SpeechRecognition ||
+  window.webkitSpeechRecognition;
 
  if(!SpeechRecognition){
-  statusText.textContent="VOICE INPUT NOT SUPPORTED";
+  setStatus("Voice input is not supported");
+  addMessage(
+   "Voice input is not supported in this browser.",
+   "jarvis"
+  );
   return;
  }
 
- if(currentRecognition){
-  try{
-   currentRecognition.stop();
-  }catch(error){}
+ if(isListening && recognition){
+  recognition.stop();
+  return;
  }
 
- const recognition=new SpeechRecognition();
+ recognition = new SpeechRecognition();
+ recognition.lang = languageSelect.value;
+ recognition.continuous = false;
+ recognition.interimResults = false;
+ recognition.maxAlternatives = 1;
 
- currentRecognition=recognition;
-
- recognition.lang=languageSelect.value;
- recognition.continuous=false;
- recognition.interimResults=false;
-
- recognition.onstart=function(){
-  statusText.textContent="LISTENING...";
+ recognition.onstart = function(){
+  isListening = true;
+  setStatus("LISTENING...");
  };
 
- recognition.onresult=function(event){
+ recognition.onresult = function(event){
+  const transcript =
+   event.results[0][0].transcript.trim();
 
-  const transcript=
-  event.results[0][0].transcript;
-
-  messageInput.value=transcript;
-
-  currentRecognition=null;
-
+  input.value = transcript;
   sendMessage();
  };
 
- recognition.onerror=function(){
-  statusText.textContent="VOICE INPUT ERROR";
-  currentRecognition=null;
+ recognition.onerror = function(event){
+  console.error("Microphone error:",event.error);
+  setStatus("VOICE INPUT ERROR: " + event.error);
+  isListening = false;
  };
 
- recognition.onend=function(){
+ recognition.onend = function(){
+  isListening = false;
 
-  currentRecognition=null;
-
-  if(statusText.textContent==="LISTENING..."){
-   statusText.textContent="SYSTEM INTERFACE READY";
+  if(statusText.textContent === "LISTENING..."){
+   setStatus("JARVIS ONLINE");
   }
  };
 
  try{
   recognition.start();
  }catch(error){
-  statusText.textContent="VOICE INPUT ERROR";
+  console.error(error);
+  isListening = false;
+  setStatus("MICROPHONE ERROR");
  }
 }
 
-</script>
+/* INITIALIZE */
 
+window.addEventListener("load",function(){
+ loadInstalledApps();
+ setStatus("JARVIS ONLINE");
+});
+
+</script>
 </body>
 </html>
