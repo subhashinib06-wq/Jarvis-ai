@@ -1,20 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Internet access for JARVIS AI -->
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Microphone access for voice input -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- Installed package visibility for app discovery -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
     <application
-        android:allowBackup="false"
+        android:allowBackup="true"
         android:label="JARVIS"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">
 
         <activity
             android:name="com.jarvis.ai.MainActivity"
-            android:exported="true"
-            android:configChanges="orientation|screenSize|keyboardHidden">
+            android:exported="true">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -22,5 +26,7 @@
             </intent-filter>
 
         </activity>
+
     </application>
+
 </manifest>
