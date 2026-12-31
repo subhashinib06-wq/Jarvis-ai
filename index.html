@@ -1,3 +1,5 @@
+HTML
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -257,7 +259,7 @@ function getAppName(command){
  );
 
  name = name.replace(
-  /^(ప్లీజ్\s+)?(ఓపెన్|తెరువు|తెరవు|ప్రారంభించు)\s*/i,""
+  /^(ఓపెన్|తెరువు|తెరవు|ప్రారంభించు)\s*/i,""
  );
 
  name = name.replace(
@@ -274,31 +276,26 @@ function findInstalledApp(command){
 
  if(!wanted) return null;
 
- const exactMatches = installedApps.filter(app =>
-  normalizeName(app.name) === wanted
- );
+ const matches = installedApps.filter(app => {
+  const label = normalizeName(app.name);
+  const pkg = normalizeName(app.packageName);
 
- if(exactMatches.length === 1){
-  return exactMatches[0];
- }
-
- if(exactMatches.length > 1){
-  return null;
- }
-
- const partialMatches = installedApps.filter(app => {
-  const appName = normalizeName(app.name);
-
-  return wanted.length >= 4 &&
-   (appName.startsWith(wanted) ||
-    wanted.startsWith(appName));
+  return label === wanted || pkg === wanted;
  });
 
- if(partialMatches.length === 1){
-  return partialMatches[0];
- }
+ if(matches.length === 1) return matches[0];
 
- return null;
+ if(matches.length > 1) return null;
+
+ const partial = installedApps.filter(app => {
+  const label = normalizeName(app.name);
+
+  return wanted.length >= 4 &&
+   (label.startsWith(wanted) ||
+    wanted.startsWith(label));
+ });
+
+ return partial.length === 1 ? partial[0] : null;
 }
 
 /* OPEN ANDROID APP */
@@ -353,35 +350,33 @@ function handleDeviceCommand(message){
   return true;
  }
 
- if(/^(open|launch|start)\s+youtube$/i.test(command)){
-  window.location.href = "jarvis://youtube";
-  setStatus("Opening YouTube...");
-  return true;
- }
+ const isAppCommand =
+  /^(please\s+)?(open|launch|start|run)\s+/i.test(command) ||
+  /^(ఓపెన్|తెరువు|తెరవు|ప్రారంభించు)\s*/i.test(command);
 
- // Refresh app list before matching
+ if(!isAppCommand) return false;
+
  loadInstalledApps();
 
  const app = findInstalledApp(command);
 
- if(app){
-  if(openInstalledApp(app)){
-   addMessage(
-    "Opening " + app.name + "...",
-    "jarvis"
-   );
-   speak("Opening " + app.name);
-  }else{
-   addMessage(
-    "Unable to open " + app.name + ".",
-    "jarvis"
-   );
-  }
-
+ if(!app){
+  addMessage(
+   "Sir, requested app was not found in the available app list.",
+   "jarvis"
+  );
+  setStatus("APP NOT FOUND");
   return true;
  }
 
- return false;
+ if(openInstalledApp(app)){
+  addMessage("Opening " + app.name + "...","jarvis");
+  speak("Opening " + app.name);
+ }else{
+  addMessage("Unable to launch " + app.name,"jarvis");
+ }
+
+ return true;
 }
 
 /* SEND MESSAGE TO AI */
