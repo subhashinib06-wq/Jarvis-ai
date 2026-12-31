@@ -1,10 +1,10 @@
-
 package com.jarvis.ai;
 
 import android.app.Activity;
 import android.os.Bundle;
 import android.Manifest;
 import android.content.pm.PackageManager;
+import android.content.pm.ApplicationInfo;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.WebChromeClient;
@@ -20,6 +20,7 @@ import android.widget.Toast;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Locale;
+import java.util.List;
 
 public class MainActivity extends Activity {
 
@@ -29,61 +30,76 @@ public class MainActivity extends Activity {
     private TextToSpeech textToSpeech;
     private boolean ttsReady = false;
 
-    private Map<String, String> apps = new HashMap<>();
+    private final Map<String, String> apps = new HashMap<>();
+
+    private String normalize(String value) {
+        return value.toLowerCase(Locale.ROOT).trim();
+    }
 
     private void setupApps() {
-        apps.put("whatsapp", "com.whatsapp");
-        apps.put("instagram", "com.instagram.android");
-        apps.put("youtube", "com.google.android.youtube");
-        apps.put("chrome", "com.android.chrome");
-        apps.put("gmail", "com.google.android.gm");
-        apps.put("maps", "com.google.android.apps.maps");
-        apps.put("google maps", "com.google.android.apps.maps");
-        apps.put("facebook", "com.facebook.katana");
-        apps.put("telegram", "org.telegram.messenger");
-        apps.put("spotify", "com.spotify.music");
-        apps.put("photos", "com.google.android.apps.photos");
-        apps.put("gallery", "com.miui.gallery");
-        apps.put("camera", "com.android.camera");
-        apps.put("play store", "com.android.vending");
+        apps.clear();
+
+        Intent intent = new Intent(Intent.ACTION_MAIN);
+        intent.addCategory(Intent.CATEGORY_LAUNCHER);
+
+        List<ApplicationInfo> installed =
+            getPackageManager().getInstalledApplications(
+                PackageManager.GET_META_DATA
+            );
+
+        for (ApplicationInfo info : installed) {
+            Intent launch = getPackageManager()
+                .getLaunchIntentForPackage(info.packageName);
+
+            if (launch != null) {
+                String label = getPackageManager()
+                    .getApplicationLabel(info).toString();
+
+                apps.put(normalize(label), info.packageName);
+            }
+        }
+
+        apps.put("settings", "android.settings");
     }
 
     private void openApp(String appName) {
-        String name = appName.toLowerCase().trim();
+        String name = normalize(appName);
+
+        if (name.equals("settings")) {
+            startActivity(new Intent(Settings.ACTION_SETTINGS));
+            return;
+        }
+
         String packageName = apps.get(name);
 
         if (packageName == null) {
             Toast.makeText(this,
-                "App not supported: " + appName,
+                "App not found: " + appName,
                 Toast.LENGTH_LONG).show();
             return;
         }
 
         try {
-            Intent launchIntent =
-                getPackageManager().getLaunchIntentForPackage(packageName);
+            Intent launch = getPackageManager()
+                .getLaunchIntentForPackage(packageName);
 
-            if (launchIntent != null) {
-                startActivity(launchIntent);
+            if (launch != null) {
+                startActivity(launch);
             } else {
                 Toast.makeText(this,
-                    appName + " is not installed or unavailable",
-                    Toast.LENGTH_LONG).show();
+                    "App unavailable",
+                    Toast.LENGTH_SHORT).show();
             }
         } catch (Exception e) {
             Toast.makeText(this,
-                "Unable to open " + appName,
+                "Unable to open app",
                 Toast.LENGTH_SHORT).show();
         }
     }
 
     private void setupTextToSpeech() {
         textToSpeech = new TextToSpeech(this, status -> {
-            if (status == TextToSpeech.SUCCESS) {
-                ttsReady = true;
-            } else {
-                ttsReady = false;
-            }
+            ttsReady = status == TextToSpeech.SUCCESS;
         });
     }
 
@@ -97,14 +113,10 @@ public class MainActivity extends Activity {
                     return;
                 }
 
-                Locale locale;
-
-                if (language != null &&
-                    language.toLowerCase().startsWith("te")) {
-                    locale = Locale.forLanguageTag("te-IN");
-                } else {
-                    locale = Locale.forLanguageTag("en-IN");
-                }
+                Locale locale = language != null &&
+                    language.toLowerCase(Locale.ROOT).startsWith("te")
+                    ? Locale.forLanguageTag("te-IN")
+                    : Locale.forLanguageTag("en-IN");
 
                 int result = textToSpeech.setLanguage(locale);
 
@@ -114,14 +126,8 @@ public class MainActivity extends Activity {
                 }
 
                 textToSpeech.setSpeechRate(0.9f);
-                textToSpeech.setPitch(1.0f);
-
-                textToSpeech.speak(
-                    message,
-                    TextToSpeech.QUEUE_FLUSH,
-                    null,
-                    "JARVIS_VOICE"
-                );
+                textToSpeech.speak(message,
+                    TextToSpeech.QUEUE_FLUSH, null, "JARVIS_VOICE");
             });
         }
 
@@ -143,20 +149,11 @@ public class MainActivity extends Activity {
             return;
         }
 
-        boolean audioRequested = false;
-
         for (String resource : request.getResources()) {
-            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) {
-                audioRequested = true;
-            } else {
+            if (!PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) {
                 request.deny();
                 return;
             }
-        }
-
-        if (!audioRequested) {
-            request.deny();
-            return;
         }
 
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
@@ -186,23 +183,12 @@ public class MainActivity extends Activity {
         webView.getSettings().setJavaScriptEnabled(true);
         webView.getSettings().setDomStorageEnabled(true);
 
-        webView.addJavascriptInterface(
-            new JarvisVoice(),
-            "AndroidTTS"
-        );
+        webView.addJavascriptInterface(new JarvisVoice(), "AndroidTTS");
 
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onPermissionRequest(PermissionRequest request) {
                 runOnUiThread(() -> handleMicPermission(request));
-            }
-
-            @Override
-            public void onPermissionRequestCanceled(
-                PermissionRequest request) {
-                if (pendingRequest == request) {
-                    pendingRequest = null;
-                }
             }
         });
 
@@ -235,22 +221,12 @@ public class MainActivity extends Activity {
                         return true;
                     }
 
-                    if ("youtube".equals(command)) {
-                        openApp("youtube");
-                        return true;
-                    }
-
                     if ("app".equals(command)) {
                         String appName = uri.getQueryParameter("name");
-
-                        if (appName == null) {
-                            appName = uri.getLastPathSegment();
-                        }
 
                         if (appName != null) {
                             openApp(appName);
                         }
-
                         return true;
                     }
                 }
@@ -281,21 +257,14 @@ public class MainActivity extends Activity {
             requestCode, permissions, grantResults);
 
         if (requestCode == MIC_REQUEST_CODE && pendingRequest != null) {
-
-            if (grantResults.length > 0
-                && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-
+            if (grantResults.length > 0 &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 pendingRequest.grant(new String[] {
                     PermissionRequest.RESOURCE_AUDIO_CAPTURE
                 });
-
             } else {
                 pendingRequest.deny();
-                Toast.makeText(this,
-                    "Microphone permission denied",
-                    Toast.LENGTH_SHORT).show();
             }
-
             pendingRequest = null;
         }
     }
