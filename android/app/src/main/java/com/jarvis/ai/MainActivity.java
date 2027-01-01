@@ -1,5 +1,6 @@
 package com.jarvis.ai;
 
+import android.Manifest;
 import android.app.Activity;
 import android.os.Bundle;
 import android.os.Build;
@@ -20,7 +21,6 @@ import android.util.Log;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -31,15 +31,22 @@ import java.util.Set;
 public class MainActivity extends Activity {
 
     private static final String TAG = "JARVIS";
+    private static final int AUDIO_PERMISSION_CODE = 101;
+
     private static final String WEBSITE_URL =
             "https://subhashinib06-wq.github.io/Jarvis-ai/";
+
     private static final String TRUSTED_HOST =
             "subhashinib06-wq.github.io";
 
     private WebView webView;
     private TextToSpeech textToSpeech;
     private boolean ttsReady = false;
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    private PermissionRequest pendingAudioRequest;
+
+    private final Handler mainHandler =
+            new Handler(Looper.getMainLooper());
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -64,18 +71,46 @@ public class MainActivity extends Activity {
                         && "https".equalsIgnoreCase(origin.getScheme())
                         && TRUSTED_HOST.equalsIgnoreCase(origin.getHost());
 
-                if (trusted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    for (String resource : request.getResources()) {
-                        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) {
-                            request.grant(new String[]{
-                                    PermissionRequest.RESOURCE_AUDIO_CAPTURE
-                            });
-                            return;
-                        }
+                if (!trusted) {
+                    request.deny();
+                    return;
+                }
+
+                boolean audioRequested = false;
+
+                for (String resource : request.getResources()) {
+                    if (PermissionRequest.RESOURCE_AUDIO_CAPTURE
+                            .equals(resource)) {
+                        audioRequested = true;
+                        break;
                     }
                 }
 
-                request.deny();
+                if (!audioRequested) {
+                    request.deny();
+                    return;
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                        && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                        != PackageManager.PERMISSION_GRANTED) {
+
+                    if (pendingAudioRequest != null) {
+                        pendingAudioRequest.deny();
+                    }
+
+                    pendingAudioRequest = request;
+
+                    requestPermissions(
+                            new String[]{Manifest.permission.RECORD_AUDIO},
+                            AUDIO_PERMISSION_CODE
+                    );
+                    return;
+                }
+
+                request.grant(new String[]{
+                        PermissionRequest.RESOURCE_AUDIO_CAPTURE
+                });
             }
         });
 
@@ -92,12 +127,9 @@ public class MainActivity extends Activity {
                 }
 
                 Uri uri = Uri.parse(url);
-                if ("https".equalsIgnoreCase(uri.getScheme())
-                        && TRUSTED_HOST.equalsIgnoreCase(uri.getHost())) {
-                    return false;
-                }
 
-                return true;
+                return !("https".equalsIgnoreCase(uri.getScheme())
+                        && TRUSTED_HOST.equalsIgnoreCase(uri.getHost()));
             }
         });
 
@@ -105,14 +137,43 @@ public class MainActivity extends Activity {
         webView.loadUrl(WEBSITE_URL);
     }
 
+    @Override
+    public void onRequestPermissionsResult(
+            int requestCode,
+            String[] permissions,
+            int[] grantResults) {
+
+        super.onRequestPermissionsResult(
+                requestCode, permissions, grantResults);
+
+        if (requestCode == AUDIO_PERMISSION_CODE) {
+            if (pendingAudioRequest != null) {
+                if (grantResults.length > 0
+                        && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+
+                    pendingAudioRequest.grant(new String[]{
+                            PermissionRequest.RESOURCE_AUDIO_CAPTURE
+                    });
+                } else {
+                    pendingAudioRequest.deny();
+                }
+
+                pendingAudioRequest = null;
+            }
+        }
+    }
+
     private void initializeTTS() {
         textToSpeech = new TextToSpeech(this, status -> {
             if (status == TextToSpeech.SUCCESS) {
-                int result = textToSpeech.setLanguage(new Locale("en", "IN"));
+                int result = textToSpeech.setLanguage(
+                        new Locale("en", "IN"));
+
                 if (result == TextToSpeech.LANG_MISSING_DATA
                         || result == TextToSpeech.LANG_NOT_SUPPORTED) {
                     textToSpeech.setLanguage(Locale.US);
                 }
+
                 ttsReady = true;
             } else {
                 ttsReady = false;
@@ -125,17 +186,23 @@ public class MainActivity extends Activity {
         Uri uri = Uri.parse(url);
         String host = uri.getHost();
 
+        if (host == null) return;
+
         if ("settings".equalsIgnoreCase(host)) {
             openSystemSettings(new Intent(
                     android.provider.Settings.ACTION_SETTINGS));
+
         } else if ("wifi-settings".equalsIgnoreCase(host)) {
             openSystemSettings(new Intent(
                     android.provider.Settings.ACTION_WIFI_SETTINGS));
+
         } else if ("bluetooth-settings".equalsIgnoreCase(host)) {
             openSystemSettings(new Intent(
                     android.provider.Settings.ACTION_BLUETOOTH_SETTINGS));
+
         } else if ("app".equalsIgnoreCase(host)) {
             String name = uri.getQueryParameter("name");
+
             if (name != null && !name.trim().isEmpty()) {
                 new JarvisApps().openAppByName(name);
             }
@@ -171,6 +238,7 @@ public class MainActivity extends Activity {
                         : new Locale("en", "IN");
 
                 int result = textToSpeech.setLanguage(locale);
+
                 if (result == TextToSpeech.LANG_MISSING_DATA
                         || result == TextToSpeech.LANG_NOT_SUPPORTED) {
                     textToSpeech.setLanguage(Locale.US);
@@ -209,19 +277,23 @@ public class MainActivity extends Activity {
                     if (info.activityInfo == null) continue;
 
                     String packageName = info.activityInfo.packageName;
+
                     if (packageName == null || seen.contains(packageName)) {
                         continue;
                     }
 
                     seen.add(packageName);
 
-                    String appName = info.loadLabel(getPackageManager()).toString();
+                    String appName =
+                            info.loadLabel(getPackageManager()).toString();
 
                     JSONObject item = new JSONObject();
                     item.put("name", appName);
                     item.put("packageName", packageName);
+
                     array.put(item);
                 }
+
             } catch (Exception e) {
                 Log.e(TAG, "App list error", e);
             }
@@ -269,11 +341,14 @@ public class MainActivity extends Activity {
             for (ResolveInfo info : apps) {
                 if (info.activityInfo == null) continue;
 
-                String label = info.loadLabel(getPackageManager()).toString();
+                String label =
+                        info.loadLabel(getPackageManager()).toString();
+
                 String packageName = info.activityInfo.packageName;
 
                 if (normalize(label).equals(requested)
                         || normalize(packageName).equals(requested)) {
+
                     matchedPackage = packageName;
                     matchCount++;
                 }
@@ -291,20 +366,18 @@ public class MainActivity extends Activity {
         Intent intent = new Intent(Intent.ACTION_MAIN);
         intent.addCategory(Intent.CATEGORY_LAUNCHER);
 
-        List<ResolveInfo> apps;
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            apps = getPackageManager().queryIntentActivities(
-                    intent, PackageManager.MATCH_ALL);
-        } else {
-            apps = getPackageManager().queryIntentActivities(intent, 0);
-        }
+        List<ResolveInfo> apps =
+                getPackageManager().queryIntentActivities(intent, 0);
 
         Collections.sort(apps, new Comparator<ResolveInfo>() {
             @Override
             public int compare(ResolveInfo a, ResolveInfo b) {
-                String first = a.loadLabel(getPackageManager()).toString();
-                String second = b.loadLabel(getPackageManager()).toString();
+                String first =
+                        a.loadLabel(getPackageManager()).toString();
+
+                String second =
+                        b.loadLabel(getPackageManager()).toString();
+
                 return first.compareToIgnoreCase(second);
             }
         });
@@ -316,7 +389,7 @@ public class MainActivity extends Activity {
         return value == null
                 ? ""
                 : value.toLowerCase(Locale.ROOT)
-                       .replaceAll("[^\\p{L}\\p{N}]", "");
+                        .replaceAll("[^\\p{L}\\p{N}]", "");
     }
 
     @Override
@@ -330,6 +403,11 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (pendingAudioRequest != null) {
+            pendingAudioRequest.deny();
+            pendingAudioRequest = null;
+        }
+
         if (textToSpeech != null) {
             textToSpeech.stop();
             textToSpeech.shutdown();
