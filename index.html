@@ -157,38 +157,26 @@ function normalize(value) {
     .replace(/[^\p{L}\p{N}]/gu, '');
 }
 
-/* Corrected command cleaner */
+/* Command cleaner: removes whole words only, so "WhatsApp" stays intact */
+const FILLER_WORDS = new Set([
+  'jarvis','please','open','launch','start','run','the','my','naa','now',
+  'app','application','chey','chei','cheyi','cheyyi','cheyandi','cheyyandi',
+  'teruvu','జార్విస్','దయచేసి','నా','ఓపెన్','చెయ్','చేయి','చెయ్యి',
+  'చేయండి','చెయ్యండి','తెరువు','తెరవండి','ప్రారంభించు','యాప్','యాప్‌','అప్లికేషన్'
+]);
+
 function cleanAppRequest(raw) {
-  let value = String(raw || '')
+  const words = String(raw || '')
     .toLocaleLowerCase()
     .normalize('NFKC')
-    .trim();
+    .replace(/[,.!?;:]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
 
-  value = value.replace(/[,.!?;:]/g, ' ');
-  value = value.replace(/\s+/g, ' ');
+  while (words.length && FILLER_WORDS.has(words[0])) words.shift();
+  while (words.length && FILLER_WORDS.has(words[words.length - 1])) words.pop();
 
-  value = value.replace(/^jarvis\s+/i, '');
-
-  value = value.replace(
-    /^(?:please\s+)?(?:open|launch|start|run|play)\s+/i,
-    ''
-  );
-
-  value = value.replace(
-    /^(?:దయచేసి\s*)?(?:ఓపెన్\s*(?:చేయి|చెయ్యి)?|తెరువు|ప్రారంభించు)\s*/i,
-    ''
-  );
-
-  value = value.replace(/^(?:the|my)\s+/i, '');
-
-  const trailingActions =
-    /(?:please|now|open|launch|start|run|play|app|application|యాప్|అప్లికేషన్|cheyyi|cheyi|chey|cheyyandi|చేయి|చెయ్యి|చేయండి|చెయ్యండి|తెరువు|ప్రారంభించు)$/i;
-
-  while (trailingActions.test(value)) {
-    value = value.replace(trailingActions, '').trim();
-  }
-
-  return value;
+  return words.join(' ').replace(/(యాప్)?\u200C?ని$/, '').trim();
 }
 
 /* Android app discovery */
@@ -248,35 +236,52 @@ function loadInstalledApps() {
 }
 
 /* App matching */
+/* Spoken names (Telugu script or nicknames) -> possible app labels */
+const APP_ALIASES = {
+  'వాట్సాప్':['whatsapp'], 'వాట్సప్':['whatsapp'],
+  'యూట్యూబ్':['youtube'], 'ఫేస్‌బుక్':['facebook'], 'ఫేస్బుక్':['facebook'],
+  'ఇన్‌స్టాగ్రామ్':['instagram'], 'ఇన్స్టాగ్రామ్':['instagram'],
+  'టెలిగ్రామ్':['telegram'], 'కెమెరా':['camera'], 'గ్యాలరీ':['gallery','photos'],
+  'ఫోన్':['phone','dialer'], 'మెసేజ్':['messages','messaging'],
+  'మెసేజెస్':['messages','messaging'], 'క్రోమ్':['chrome'],
+  'మ్యాప్స్':['maps'], 'గూగుల్ మ్యాప్స్':['maps'], 'google maps':['maps'],
+  'ప్లే స్టోర్':['play store'], 'క్యాలిక్యులేటర్':['calculator'],
+  'గడియారం':['clock'], 'క్లాక్':['clock'], 'ఫోన్‌పే':['phonepe'],
+  'ఫోన్ పే':['phonepe'], 'గూగుల్ పే':['gpay','google pay'],
+  'google pay':['gpay'], 'gpay':['google pay'], 'insta':['instagram']
+};
+
 function findInstalledApp(request) {
-  const wanted = normalize(cleanAppRequest(request));
+  const cleaned = cleanAppRequest(request);
+  if (!cleaned) return {app:null, ambiguous:false};
 
-  if (!wanted) return {app:null, ambiguous:false};
+  const candidates = [cleaned].concat(APP_ALIASES[cleaned] || []);
+  /* "play music" may mean the app "music"; "play store" is tried as is first */
+  if (cleaned.startsWith('play ')) candidates.push(cleaned.slice(5));
 
-  const exact = installedApps.filter(app =>
-    normalize(app.name) === wanted ||
-    normalize(app.packageName) === wanted
-  );
+  const tests = [
+    (name, pkg, wanted) => name === wanted || pkg === wanted,
+    (name, pkg, wanted) => name.startsWith(wanted),
+    (name, pkg, wanted) => name.includes(wanted),
+    (name, pkg, wanted) => pkg.includes(wanted)
+  ];
 
-  if (exact.length === 1) {
-    return {app:exact[0], ambiguous:false};
+  for (const test of tests) {
+    for (const candidate of candidates) {
+      const wanted = normalize(candidate);
+      if (!wanted) continue;
+
+      const found = installedApps.filter(app =>
+        test(normalize(app.name), normalize(app.packageName), wanted));
+
+      if (found.length === 1) return {app:found[0], ambiguous:false};
+      if (found.length > 1) {
+        return {app:null, ambiguous:true, names:found.map(app => app.name)};
+      }
+    }
   }
 
-  if (exact.length > 1) {
-    return {app:null, ambiguous:true};
-  }
-
-  const partial = installedApps.filter(app => {
-    const name = normalize(app.name);
-    const pkg = normalize(app.packageName);
-    return name.includes(wanted) || pkg.includes(wanted);
-  });
-
-  if (partial.length === 1) {
-    return {app:partial[0], ambiguous:false};
-  }
-
-  return {app:null, ambiguous:partial.length > 1};
+  return {app:null, ambiguous:false};
 }
 
 /* Launch app */
@@ -295,8 +300,8 @@ function launchApp(request) {
 
   if (!match.app) {
     reply(match.ambiguous
-      ? 'Sir, more than one app matched. Please say the full app name.'
-      : 'Sir, I could not find that app in the launchable apps list. Please refresh apps.'
+      ? 'Sir, more than one app matched: ' + match.names.slice(0, 5).join(', ') + '. Please say the full name.'
+      : 'Sir, I could not find "' + request + '" among ' + installedApps.length + ' apps.'
     );
     return true;
   }
@@ -339,17 +344,17 @@ function handleDeviceCommand(text) {
   }
 
   const hasEnglishAction =
-    /\b(open|launch|start|run|play)\b/i.test(value);
+    /\b(open|launch|start|run|play|teruvu)\b/i.test(value);
 
   const hasTeluguAction =
-    /(ఓపెన్|తెరువు|ప్రారంభించు)/i.test(value);
+    /(ఓపెన్|తెరువు|తెరవండి|ప్రారంభించు)/i.test(value);
 
   const hasTeluguSuffix =
     /(చేయి|చెయ్యి|చేయండి|చెయ్యండి)$/i.test(value);
 
   if (hasEnglishAction || hasTeluguAction || hasTeluguSuffix) {
     const appName = cleanAppRequest(value);
-    if (appName) return launchApp(appName);
+    if (appName) return launchApp(value);
   }
 
   return false;
