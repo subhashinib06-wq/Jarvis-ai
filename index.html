@@ -292,9 +292,8 @@ function launchApp(request) {
     return true;
   }
 
-  if (!installedApps.length) {
-    loadInstalledApps();
-  }
+  /* Re-read on every command so newly installed apps are found */
+  loadInstalledApps();
 
   const match = findInstalledApp(request);
 
