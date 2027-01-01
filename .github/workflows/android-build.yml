@@ -11,13 +11,14 @@ permissions:
 
 jobs:
   build:
+    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
 
-      - name: Setup Java 17
+      - name: Setup Java
         uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -27,19 +28,19 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           accept-android-sdk-licenses: true
-          packages: |
-            platforms;android-35
-            build-tools;35.0.0
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager "platforms;android-35"
+          sdkmanager "build-tools;35.0.0"
 
       - name: Verify Android SDK
         run: |
-          java -version
-          echo "ANDROID_HOME=$ANDROID_HOME"
           sdkmanager --list_installed
           test -d "$ANDROID_HOME/platforms/android-35"
           test -d "$ANDROID_HOME/build-tools/35.0.0"
 
-      - name: Build Android APK
+      - name: Build APK
         working-directory: android
         run: |
           chmod +x gradlew
@@ -50,9 +51,7 @@ jobs:
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           test -f "$APK"
           ls -lh "$APK"
-          file "$APK"
           unzip -t "$APK"
-          unzip -l "$APK" | head -40
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
