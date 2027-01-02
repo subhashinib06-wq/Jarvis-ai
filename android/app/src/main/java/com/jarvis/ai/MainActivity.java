@@ -6,7 +6,11 @@ import android.os.Bundle;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.content.Context;
 import android.content.Intent;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
+import android.provider.AlarmClock;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
@@ -61,6 +65,8 @@ public class MainActivity extends Activity {
 
         webView.addJavascriptInterface(new AndroidTTS(), "AndroidTTS");
         webView.addJavascriptInterface(new JarvisApps(), "JarvisApps");
+
+        webView.addJavascriptInterface(new JarvisDevice(), "JarvisDevice");
 
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -263,6 +269,65 @@ public class MainActivity extends Activity {
         }
     }
 
+    public class JarvisDevice {
+
+        @JavascriptInterface
+        public boolean setTorch(boolean on) {
+            try {
+                CameraManager manager =
+                        (CameraManager) getSystemService(Context.CAMERA_SERVICE);
+
+                for (String id : manager.getCameraIdList()) {
+                    Boolean hasFlash = manager.getCameraCharacteristics(id)
+                            .get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
+
+                    if (Boolean.TRUE.equals(hasFlash)) {
+                        manager.setTorchMode(id, on);
+                        return true;
+                    }
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "Torch failed", e);
+            }
+
+            return false;
+        }
+
+        @JavascriptInterface
+        public boolean setAlarm(int hour, int minute) {
+            if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+                return false;
+            }
+
+            Intent intent = new Intent(AlarmClock.ACTION_SET_ALARM);
+            intent.putExtra(AlarmClock.EXTRA_HOUR, hour);
+            intent.putExtra(AlarmClock.EXTRA_MINUTES, minute);
+            return startClock(intent);
+        }
+
+        @JavascriptInterface
+        public boolean setTimer(int seconds) {
+            if (seconds < 1 || seconds > 86400) return false;
+
+            Intent intent = new Intent(AlarmClock.ACTION_SET_TIMER);
+            intent.putExtra(AlarmClock.EXTRA_LENGTH, seconds);
+            return startClock(intent);
+        }
+
+        private boolean startClock(Intent intent) {
+            intent.putExtra(AlarmClock.EXTRA_SKIP_UI, true);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+
+            try {
+                startActivity(intent);
+                return true;
+            } catch (Exception e) {
+                Log.e(TAG, "Clock request failed", e);
+                return false;
+            }
+        }
+    }
+
     public class JarvisApps {
 
         @JavascriptInterface
@@ -417,6 +482,7 @@ public class MainActivity extends Activity {
         if (webView != null) {
             webView.removeJavascriptInterface("AndroidTTS");
             webView.removeJavascriptInterface("JarvisApps");
+            webView.removeJavascriptInterface("JarvisDevice");
             webView.destroy();
             webView = null;
         }
