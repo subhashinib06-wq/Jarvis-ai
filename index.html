@@ -323,6 +323,15 @@ function launchApp(request) {
 }
 
 /* Device commands */
+/* Wi-Fi / Bluetooth: act on commands, let questions go to the AI */
+function isSwitchCommand(value) {
+  if (/\?|\b(what|why|how|enti|ante|ela|enduku)\b|ఏంటి|అంటే|ఎలా|ఎందుకు/i.test(value)) {
+    return false;
+  }
+  return value.split(/\s+/).length <= 2 ||
+    /\b(open|show|settings|on|off|chey|cheyyi|cheyi|teruvu)\b|ఓపెన్|తెరువు|సెట్టింగ్|ఆన్|ఆఫ్|చేయి|చెయ్యి/i.test(value);
+}
+
 function handleDeviceCommand(text) {
   const value = String(text || '').trim();
 
@@ -332,12 +341,12 @@ function handleDeviceCommand(text) {
     return true;
   }
 
-  if (/(wifi|wi-fi|వై.?ఫై)/i.test(value)) {
+  if (/(wifi|wi-fi|వై.?ఫై)/i.test(value) && isSwitchCommand(value)) {
     window.location.href = 'jarvis://wifi-settings';
     return true;
   }
 
-  if (/(bluetooth|బ్లూటూత్)/i.test(value)) {
+  if (/(bluetooth|బ్లూటూత్)/i.test(value) && isSwitchCommand(value)) {
     window.location.href = 'jarvis://bluetooth-settings';
     return true;
   }
