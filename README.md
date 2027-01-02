@@ -1,44 +1,29 @@
+# JARVIS AI
 
-JARVIS AI
-Free Online JARVIS AI Assistant
-JARVIS is a futuristic AI assistant with a simple interface, voice input, and voice output.
-Features
-Futuristic JARVIS interface
-Text-based AI chat
-Voice input (browser support required)
-Voice responses
-Telugu and English interaction support
-English and Telugu voice language selection
-Android WebView app
-Android Settings integration
-Wi-Fi Settings integration
-Bluetooth Settings integration
-Technology
-HTML
-CSS
-JavaScript
-Cloudflare Worker backend
-Android WebView
-Live Website
-https://subhashinib06-wq.github.io/Jarvis-ai/
-Android APK
-An Android debug APK is generated through GitHub Actions.
-The Android app loads the online JARVIS website. Internet access is required.
-Latest Progress
-English voice input and output: Tested
-Telugu voice input and output: Tested
-Language selection: Integrated
-Android Settings, Wi-Fi and Bluetooth bridge: Integrated in code
-Android native runtime verification: Pending
-Internet connection required
-Project Status
-Futuristic JARVIS UI: Complete
-Automatic Memory Integration: Complete
-Telugu & English Voice Control: Complete
-Android Settings Automation: Code Integrated
-Wi-Fi Settings Automation: Code Integrated
-Bluetooth Settings Automation: Code Integrated
-Android Runtime Testing: Pending
-Final Integration: In Progress
-Developer
-GitHub: https://github.com/subhashinib06-wq
+A personal AI assistant for Android, with text and voice input in Telugu and English.
+
+## Features
+- AI chat (Cloudflare Workers AI)
+- Voice input and voice replies (Telugu / English)
+- Open installed apps by name, including newly installed ones
+- Open Android Settings, Wi-Fi settings and Bluetooth settings
+- On-phone memory: "remember ..." saves a fact, "forget all" clears it
+
+## How it works
+- `index.html` : UI and commands, served by GitHub Pages
+- `android/` : WebView app, built by GitHub Actions
+- `worker.js` : Cloudflare Worker backend
+
+Website: https://subhashinib06-wq.github.io/Jarvis-ai/
+
+## Install
+1. Open the Actions tab, then the latest "Build JARVIS Android APK" run.
+2. Download the `JARVIS-debug-APK` artifact and extract it.
+3. Install `app-debug.apk`. Internet access is required.
+
+## Limitations
+- Telugu script app names work only for common apps.
+- Memory is stored on the phone; clearing app data removes it.
+- Saved facts and recent messages are sent to the AI with each question.
+- The Worker checks the request origin. This blocks other websites, not scripts.
+- The APK is a debug build.
