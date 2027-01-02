@@ -1,7 +1,7 @@
 export default {
   async fetch(request, env) {
     const cors = {
-      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Origin": "https://subhashinib06-wq.github.io",
       "Access-Control-Allow-Methods": "POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type"
     };
@@ -16,12 +16,19 @@ export default {
       });
     }
 
+    if (request.headers.get("Origin") !== cors["Access-Control-Allow-Origin"]) {
+      return Response.json(
+        { reply: "Access denied, Sir." },
+        { status: 403, headers: cors }
+      );
+    }
+
     try {
       const { message, history, facts } = await request.json();
 
-      if (!message) {
+      if (typeof message !== "string" || !message || message.length > 2000) {
         return Response.json(
-          { reply: "Message missing, Sir." },
+          { reply: "Message missing or too long, Sir." },
           { status: 400, headers: cors }
         );
       }
