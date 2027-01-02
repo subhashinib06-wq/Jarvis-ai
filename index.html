@@ -368,6 +368,45 @@ function handleDeviceCommand(text) {
   return false;
 }
 
+/* Memory: saved on this phone only */
+function loadList(key) {
+  try {
+    const list = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function saveList(key, list) {
+  try { localStorage.setItem(key, JSON.stringify(list)); } catch (error) {}
+}
+
+function handleMemoryCommand(text) {
+  const value = String(text || '').trim().replace(/^jarvis[\s,]+/i, '');
+
+  if (/^(forget (all|everything)|clear memory|anni marchipo|అన్నీ మర్చిపో)[.!]*$/i.test(value)) {
+    saveList('jarvis_facts', []);
+    saveList('jarvis_history', []);
+    reply('Sir, memory cleared.');
+    return true;
+  }
+
+  const match =
+    value.match(/^(?:please\s+)?(?:remember(?:\s+that)?|gurthu\s?pett?uko|గుర్తు\s?పెట్టుకో)[\s:,]+(.+)$/i) ||
+    value.match(/^(.+?)[\s,]+(?:gurthu\s?pett?uko|గుర్తు\s?పెట్టుకో)[.!]*$/i);
+
+  if (match) {
+    const facts = loadList('jarvis_facts');
+    facts.push(match[1].slice(0, 200));
+    saveList('jarvis_facts', facts.slice(-30));
+    reply('Sir, I will remember that.');
+    return true;
+  }
+
+  return false;
+}
+
 /* AI request */
 async function askAI(text) {
   if (busy) return;
@@ -379,7 +418,11 @@ async function askAI(text) {
     const response = await fetch(WORKER_URL, {
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({message:text})
+      body:JSON.stringify({
+        message:text,
+        history:loadList('jarvis_history'),
+        facts:loadList('jarvis_facts')
+      })
     });
 
     if (!response.ok) {
@@ -392,6 +435,13 @@ async function askAI(text) {
       'Sir, I could not get a response.';
 
     reply(answer);
+
+    if (data.response || data.reply || data.message) {
+      saveList('jarvis_history', loadList('jarvis_history').concat(
+        {role:'user', content:text.slice(0, 500)},
+        {role:'assistant', content:String(answer).slice(0, 500)}
+      ).slice(-10));
+    }
 
   } catch (error) {
     console.error('AI request failed:', error);
@@ -411,6 +461,7 @@ function processMessage(text) {
   addMessage(value, 'user');
   messageInput.value = '';
 
+  if (handleMemoryCommand(value)) return;
   if (handleDeviceCommand(value)) return;
   askAI(value);
 }
