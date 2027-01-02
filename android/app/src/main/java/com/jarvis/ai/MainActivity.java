@@ -608,3 +608,30 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (pendingAudioRequest != null) {
+            pendingAudioRequest.deny();
+            pendingAudioRequest = null;
+        }
+
+        if (speechRecognizer != null) {
+            speechRecognizer.destroy();
+            speechRecognizer = null;
+        }
+
+        if (textToSpeech != null) {
+            textToSpeech.stop();
+            textToSpeech.shutdown();
+            textToSpeech = null;
+        }
+
+        if (webView != null) {
+            webView.removeJavascriptInterface("AndroidTTS");
+            webView.removeJavascriptInterface("JarvisApps");
+            webView.removeJavascriptInterface("JarvisDevice");
+            webView.removeJavascriptInterface("JarvisVoice");
+            webView.destroy();
+            webView = null;
+        }
+
+        super.onDestroy();
+    }
+}
