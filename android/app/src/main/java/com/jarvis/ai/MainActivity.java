@@ -13,7 +13,12 @@ import android.hardware.camera2.CameraManager;
 import android.provider.AlarmClock;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -24,6 +29,8 @@ import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+
+import java.util.ArrayList;
 
 import java.util.Collections;
 import java.util.Comparator;
@@ -46,6 +53,7 @@ public class MainActivity extends Activity {
     private WebView webView;
     private TextToSpeech textToSpeech;
     private boolean ttsReady = false;
+    private SpeechRecognizer speechRecognizer;
 
     private PermissionRequest pendingAudioRequest;
 
@@ -67,6 +75,8 @@ public class MainActivity extends Activity {
         webView.addJavascriptInterface(new JarvisApps(), "JarvisApps");
 
         webView.addJavascriptInterface(new JarvisDevice(), "JarvisDevice");
+
+        webView.addJavascriptInterface(new JarvisVoice(), "JarvisVoice");
 
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -267,6 +277,105 @@ public class MainActivity extends Activity {
                 }
             });
         }
+    }
+
+    public class JarvisVoice {
+
+        @JavascriptInterface
+        public boolean isOffline() {
+            try {
+                ConnectivityManager manager = (ConnectivityManager)
+                        getSystemService(Context.CONNECTIVITY_SERVICE);
+
+                NetworkCapabilities network = manager.getNetworkCapabilities(
+                        manager.getActiveNetwork());
+
+                return network == null || !network.hasCapability(
+                        NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+            } catch (Exception e) {
+                Log.e(TAG, "Network check failed", e);
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void listen(String language) {
+            mainHandler.post(() -> startOfflineListening(language));
+        }
+
+        @JavascriptInterface
+        public void stop() {
+            mainHandler.post(() -> {
+                if (speechRecognizer != null) speechRecognizer.cancel();
+            });
+        }
+    }
+
+    private void startOfflineListening(String language) {
+        if (webView == null) return;
+
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(
+                    new String[]{Manifest.permission.RECORD_AUDIO},
+                    AUDIO_PERMISSION_CODE);
+            sendToPage("onJarvisSpeechError", "permission");
+            return;
+        }
+
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            sendToPage("onJarvisSpeechError", "unavailable");
+            return;
+        }
+
+        if (textToSpeech != null) textToSpeech.stop();
+        if (speechRecognizer != null) speechRecognizer.destroy();
+
+        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+
+        speechRecognizer.setRecognitionListener(new RecognitionListener() {
+            @Override
+            public void onResults(Bundle results) {
+                ArrayList<String> words = results.getStringArrayList(
+                        SpeechRecognizer.RESULTS_RECOGNITION);
+
+                if (words == null || words.isEmpty()) {
+                    sendToPage("onJarvisSpeechError", "nomatch");
+                } else {
+                    sendToPage("onJarvisSpeech", words.get(0));
+                }
+            }
+
+            @Override
+            public void onError(int error) {
+                sendToPage("onJarvisSpeechError", String.valueOf(error));
+            }
+
+            @Override public void onReadyForSpeech(Bundle params) { }
+            @Override public void onBeginningOfSpeech() { }
+            @Override public void onRmsChanged(float rmsdB) { }
+            @Override public void onBufferReceived(byte[] buffer) { }
+            @Override public void onEndOfSpeech() { }
+            @Override public void onPartialResults(Bundle partialResults) { }
+            @Override public void onEvent(int eventType, Bundle params) { }
+        });
+
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE,
+                "te-IN".equals(language) ? "te-IN" : "en-IN");
+        intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+        speechRecognizer.startListening(intent);
+    }
+
+    private void sendToPage(String function, String value) {
+        mainHandler.post(() -> {
+            if (webView != null) {
+                webView.evaluateJavascript("window." + function + " && window."
+                        + function + "(" + JSONObject.quote(value) + ")", null);
+            }
+        });
     }
 
     public class JarvisDevice {
@@ -473,6 +582,11 @@ public class MainActivity extends Activity {
             pendingAudioRequest = null;
         }
 
+        if (speechRecognizer != null) {
+            speechRecognizer.destroy();
+            speechRecognizer = null;
+        }
+
         if (textToSpeech != null) {
             textToSpeech.stop();
             textToSpeech.shutdown();
@@ -483,6 +597,7 @@ public class MainActivity extends Activity {
             webView.removeJavascriptInterface("AndroidTTS");
             webView.removeJavascriptInterface("JarvisApps");
             webView.removeJavascriptInterface("JarvisDevice");
+            webView.removeJavascriptInterface("JarvisVoice");
             webView.destroy();
             webView = null;
         }
