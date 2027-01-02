@@ -434,6 +434,20 @@ function handleExtraCommand(text) {
     return true;
   }
 
+  if (/^(download voice|voice download( cheyyi| chey)?)$/.test(value)) {
+    const voice = window.JarvisVoice;
+    if (!voice || typeof voice.downloadLanguage !== 'function') {
+      reply('Sir, please install the latest JARVIS app for this.');
+    } else if (voice.isOffline()) {
+      reply('Sir, turn on internet to download the voice language.');
+    } else {
+      reply(voice.downloadLanguage(document.getElementById('language').value)
+        ? 'Sir, voice download requested. Accept the popup if you see one.'
+        : 'Sir, this phone does not support downloading from the app.');
+    }
+    return true;
+  }
+
   if (/(torch|flash ?light|టార్చ్)/.test(value) && isSwitchCommand(value)) {
     const on = !/(\boff\b|\baapu\b|\bstop\b|ఆఫ్|ఆపు)/.test(value);
     const device = deviceBridge('setTorch');
