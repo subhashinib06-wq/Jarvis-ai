@@ -299,6 +299,36 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public boolean downloadLanguage(String language) {
+            if (Build.VERSION.SDK_INT < 33
+                    || !SpeechRecognizer.isRecognitionAvailable(MainActivity.this)) {
+                return false;
+            }
+
+            mainHandler.post(() -> {
+                try {
+                    if (speechRecognizer != null) speechRecognizer.destroy();
+
+                    speechRecognizer = SpeechRecognizer
+                            .createSpeechRecognizer(MainActivity.this);
+
+                    Intent intent = new Intent(
+                            RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE,
+                            "te-IN".equals(language) ? "te-IN" : "en-IN");
+
+                    speechRecognizer.triggerModelDownload(intent);
+                } catch (Exception e) {
+                    Log.e(TAG, "Voice download failed", e);
+                }
+            });
+
+            return true;
+        }
+
+        @JavascriptInterface
         public void listen(String language) {
             mainHandler.post(() -> startOfflineListening(language));
         }
@@ -578,30 +608,3 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (pendingAudioRequest != null) {
-            pendingAudioRequest.deny();
-            pendingAudioRequest = null;
-        }
-
-        if (speechRecognizer != null) {
-            speechRecognizer.destroy();
-            speechRecognizer = null;
-        }
-
-        if (textToSpeech != null) {
-            textToSpeech.stop();
-            textToSpeech.shutdown();
-            textToSpeech = null;
-        }
-
-        if (webView != null) {
-            webView.removeJavascriptInterface("AndroidTTS");
-            webView.removeJavascriptInterface("JarvisApps");
-            webView.removeJavascriptInterface("JarvisDevice");
-            webView.removeJavascriptInterface("JarvisVoice");
-            webView.destroy();
-            webView = null;
-        }
-
-        super.onDestroy();
-    }
-}
