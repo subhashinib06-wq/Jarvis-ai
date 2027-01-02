@@ -17,7 +17,7 @@ export default {
     }
 
     try {
-      const { message } = await request.json();
+      const { message, history, facts } = await request.json();
 
       if (!message) {
         return Response.json(
@@ -26,14 +26,31 @@ export default {
         );
       }
 
+      const pastMessages = (Array.isArray(history) ? history : [])
+        .filter(item => item &&
+          (item.role === "user" || item.role === "assistant") &&
+          typeof item.content === "string")
+        .slice(-10)
+        .map(item => ({ role: item.role, content: item.content.slice(0, 500) }));
+
+      const savedFacts = (Array.isArray(facts) ? facts : [])
+        .filter(fact => typeof fact === "string")
+        .slice(-30)
+        .map(fact => "- " + fact.slice(0, 200))
+        .join("\n");
+
       const result = await env.AI.run(
         "@cf/meta/llama-4-scout-17b-16e-instruct",
         {
           messages: [
             {
               role: "system",
-              content: "You are JARVIS. Always address the user as Sir. Reply in the same language and writing style as the user's message: if the user writes Telugu using English letters, reply in Romanized Telugu; if the user writes Telugu script, reply in Telugu script; if the user writes English, reply in English. Keep replies brief and natural."
+              content: "You are JARVIS. Always address the user as Sir. Reply in the same language and writing style as the user's message: if the user writes Telugu using English letters, reply in Romanized Telugu; if the user writes Telugu script, reply in Telugu script; if the user writes English, reply in English. Keep replies brief and natural." +
+                (savedFacts
+                  ? "\nThings the user asked you to remember:\n" + savedFacts
+                  : "")
             },
+            ...pastMessages,
             {
               role: "user",
               content: message
@@ -55,3 +72,7 @@ export default {
     }
   }
 };
+
+Paste cheyyandi: https://github.com/subhashinib06-wq/Jarvis-ai/edit/main/worker.js
+
+2. index.html peddadi kabatti index-full-code.txt file ga malli pampanu. Adi motham copy chesi ikkada paste cheyyandi: https://github.com/subhashinib06-wq/Jarvis-ai/edit/main/index.html
