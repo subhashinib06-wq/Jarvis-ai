@@ -407,6 +407,98 @@ function handleMemoryCommand(text) {
   return false;
 }
 
+/* Time, date, torch, timer and alarm */
+function deviceBridge(name) {
+  if (window.JarvisDevice && typeof window.JarvisDevice[name] === 'function') {
+    return window.JarvisDevice;
+  }
+  reply('Sir, please install the latest JARVIS app for this.');
+  return null;
+}
+
+function handleExtraCommand(text) {
+  const value = String(text || '').toLocaleLowerCase().trim()
+    .replace(/\b([ap])\.\s?m\.?/g, '$1m')
+    .replace(/^jarvis[\s,]+/, '')
+    .replace(/[?.!]+$/, '');
+
+  if (/^(what(?:'s| is)?( the)? time( is it)?( now)?|time|(ippudu )?time (entha|enta|cheppu)|(ఇప్పుడు )?(టైమ్|టైం|సమయం) (ఎంత|చెప్పు))$/.test(value)) {
+    reply('Sir, the time is ' + new Date().toLocaleTimeString('en-IN',
+      {hour:'numeric', minute:'2-digit', hour12:true}) + '.');
+    return true;
+  }
+
+  if (/^(what(?:'s| is)?( the| today's)? date( today)?|date|today(?:'s)? date|(ee roju |eeroju )?date (entha|enti|cheppu)|(ఈ రోజు |ఈరోజు )?(తేదీ|డేట్) (ఎంత|ఏంటి|చెప్పు))$/.test(value)) {
+    reply('Sir, today is ' + new Date().toLocaleDateString('en-IN',
+      {weekday:'long', day:'numeric', month:'long', year:'numeric'}) + '.');
+    return true;
+  }
+
+  if (/(torch|flash ?light|టార్చ్)/.test(value) && isSwitchCommand(value)) {
+    const on = !/(\boff\b|\baapu\b|\bstop\b|ఆఫ్|ఆపు)/.test(value);
+    const device = deviceBridge('setTorch');
+    if (device) {
+      reply(device.setTorch(on)
+        ? 'Sir, torch ' + (on ? 'on.' : 'off.')
+        : 'Sir, I could not control the torch.');
+    }
+    return true;
+  }
+
+  if (/(timer|టైమర్)/.test(value)) {
+    let seconds = 0;
+    const units = /(\d+)\s*(hours?|hrs?|గంట|minutes?|mins?|nimish|నిమిష|seconds?|secs?|సెకన్)/g;
+    for (const part of value.matchAll(units)) {
+      const size = /^(h|గం)/.test(part[2]) ? 3600 : /^(mi|ni|ని)/.test(part[2]) ? 60 : 1;
+      seconds += Number(part[1]) * size;
+    }
+    if (!seconds) return false;
+
+    const device = deviceBridge('setTimer');
+    if (device) {
+      reply(device.setTimer(seconds)
+        ? 'Sir, timer request sent.'
+        : 'Sir, I could not set the timer.');
+    }
+    return true;
+  }
+
+  if (/(alarm|అలారం|అలారమ్)/.test(value)) {
+    const time = value.match(/(\d{1,2})(?:[:.](\d{2}))?/);
+    if (!time) return false;
+
+    let hour = Number(time[1]);
+    const minute = Number(time[2] || 0);
+    const am = /(\d\s*am\b|morning|udayam|poddu|ఉదయం|పొద్దున)/.test(value);
+    const pm = /(\d\s*pm\b|evening|afternoon|night|sayantram|madhyahnam|raatri|ratri|సాయంత్రం|మధ్యాహ్నం|రాత్రి)/.test(value);
+    const night = /(night|raatri|ratri|రాత్రి)/.test(value);
+
+    if (hour > 23 || minute > 59) {
+      reply('Sir, that time is not valid.');
+      return true;
+    }
+    if (hour >= 1 && hour <= 12) {
+      if (!am && !pm) {
+        reply('Sir, AM or PM? For example: alarm 6:30 am.');
+        return true;
+      }
+      if (hour === 12) hour = (am || night) ? 0 : 12;
+      else if (pm && !(night && hour < 5)) hour += 12;
+    }
+
+    const device = deviceBridge('setAlarm');
+    if (device) {
+      reply(device.setAlarm(hour, minute)
+        ? 'Sir, alarm request sent for ' + (hour % 12 || 12) + ':' +
+          String(minute).padStart(2, '0') + (hour < 12 ? ' AM.' : ' PM.')
+        : 'Sir, I could not set the alarm.');
+    }
+    return true;
+  }
+
+  return false;
+}
+
 /* AI request */
 async function askAI(text) {
   if (busy) return;
@@ -462,6 +554,7 @@ function processMessage(text) {
   messageInput.value = '';
 
   if (handleMemoryCommand(value)) return;
+  if (handleExtraCommand(value)) return;
   if (handleDeviceCommand(value)) return;
   askAI(value);
 }
