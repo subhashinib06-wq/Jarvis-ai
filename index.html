@@ -674,7 +674,7 @@ document.getElementById('stopBtn')
 appsBtn.addEventListener('click', loadInstalledApps);
 
 /* Start */
-  Save the page on the phone so that it opens without internet */
+  /* Save the page on the phone so that it opens without internet */
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js')
     .catch(error => console.warn('Offline setup failed:', error));
