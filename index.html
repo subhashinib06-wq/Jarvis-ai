@@ -561,6 +561,13 @@ function processMessage(text) {
 
 /* Voice input */
 function startListening() {
+  /* Without internet, use the phone's own speech recognition */
+  if (window.JarvisVoice && window.JarvisVoice.isOffline()) {
+    setStatus('LISTENING...');
+    window.JarvisVoice.listen(document.getElementById('language').value);
+    return;
+  }
+
   const SpeechRecognition =
     window.SpeechRecognition ||
     window.webkitSpeechRecognition;
@@ -607,6 +614,24 @@ function startListening() {
   }
 }
 
+/* Replies from the Android offline recogniser */
+window.onJarvisSpeech = text => {
+  setStatus('JARVIS ONLINE');
+  processMessage(text);
+};
+
+window.onJarvisSpeechError = code => {
+  setStatus('JARVIS ONLINE');
+  if (code === 'permission') {
+    reply('Sir, allow the microphone and press Voice again.');
+  } else if (code === 'nomatch' || code === '6' || code === '7') {
+    reply('Sir, I did not catch that. Please try again.');
+  } else {
+    reply('Sir, offline voice failed (code ' + code +
+      '). Please download the offline speech language on your phone.');
+  }
+};
+
 /* Button events */
 document.getElementById('sendBtn')
   .addEventListener('click', () => {
@@ -624,6 +649,8 @@ document.getElementById('micBtn')
 
 document.getElementById('stopBtn')
   .addEventListener('click', () => {
+    if (window.JarvisVoice) window.JarvisVoice.stop();
+
     if (recognition) {
       try { recognition.stop(); } catch (error) {}
     }
@@ -647,14 +674,4 @@ document.getElementById('stopBtn')
 appsBtn.addEventListener('click', loadInstalledApps);
 
 /* Start */
-/* Save the page on the phone so that it opens without internet */
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js')
-    .catch(error => console.warn('Offline setup failed:', error));
-}
-
-loadInstalledApps();
-
-</script>
-</body>
-</html>
+/* Save the page on the phone so th
