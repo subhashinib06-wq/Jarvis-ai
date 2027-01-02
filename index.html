@@ -537,7 +537,7 @@ async function askAI(text) {
 
   } catch (error) {
     console.error('AI request failed:', error);
-    reply('Sir, AI connection failed. Please check your internet connection.');
+    reply('Sir, AI answers need internet. Phone commands work offline.');
 
   } finally {
     busy = false;
@@ -647,6 +647,12 @@ document.getElementById('stopBtn')
 appsBtn.addEventListener('click', loadInstalledApps);
 
 /* Start */
+/* Save the page on the phone so that it opens without internet */
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js')
+    .catch(error => console.warn('Offline setup failed:', error));
+}
+
 loadInstalledApps();
 
 </script>
