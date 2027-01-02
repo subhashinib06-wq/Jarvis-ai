@@ -69,10 +69,4 @@ export default {
         { reply: "JARVIS error: " + error.message },
         { status: 500, headers: cors }
       );
-    }
-  }
-};
 
-Paste cheyyandi: https://github.com/subhashinib06-wq/Jarvis-ai/edit/main/worker.js
-
-2. index.html peddadi kabatti index-full-code.txt file ga malli pampanu. Adi motham copy chesi ikkada paste cheyyandi: https://github.com/subhashinib06-wq/Jarvis-ai/edit/main/index.html
